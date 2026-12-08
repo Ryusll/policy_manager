@@ -5,7 +5,7 @@ import * as cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { assertProductionSecrets } from './common/config/secrets-guard';
-import { applyTrustProxy, trustProxyHops } from './common/config/trust-proxy';
+import { applyTrustProxy, TRUST_PROXY_LOG_LABEL, trustProxyHops } from './common/config/trust-proxy';
 
 async function bootstrap() {
   // 개발용 기본 시크릿이 운영에 올라가면 여기서 기동이 멈춘다(모듈 로드 전에 확인)
@@ -17,7 +17,7 @@ async function bootstrap() {
 
   applyTrustProxy(app.getHttpAdapter().getInstance(), proxyHops);
   // 반영 뒤 점검(런북 7-12)이 이 줄로 단계 수를 본다
-  console.log('앞단 프록시 신뢰 단계: ' + proxyHops);
+  console.log(`${TRUST_PROXY_LOG_LABEL}: ${proxyHops}`);
 
   app.use(helmet());
   app.use(cookieParser());

@@ -8,13 +8,14 @@ import express from 'express';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { Controller, Get, Module } from '@nestjs/common';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { applyTrustProxy, trustProxyHops } from '../apps/api/src/common/config/trust-proxy';
+import { applyTrustProxy, MAX_TRUST_PROXY_HOPS, TRUST_PROXY_LOG_LABEL, trustProxyHops } from '../apps/api/src/common/config/trust-proxy';
 
 /**
  * 요청 횟수 제한을 실제 사용자 IP 로 (T-188).
  *
- * 운영 경로의 X-Forwarded-For: 앞단 Caddy 가 사용자 주소를 적고, web(nginx)이 자기가 본 접속 주소를 덧붙인다.
- * nginx 가 보는 주소는 호스트 쪽 주소 하나라 모든 사용자에게 같다. 주소는 문서용 예시 대역(RFC 5737)과 docker 브리지 대역이다.
+ * 운영 경로의 X-Forwarded-For(전제): 앞단 Caddy 가 사용자 주소를 적고, web(nginx)이 자기가 본 접속 주소를 덧붙인다.
+ * nginx 가 보는 주소는 호스트 쪽 주소 하나라 모든 사용자에게 같다고 본다 — 서버에서 맞는지는 런북 7-12 점검(client-ip-check.sh
+ * 의 3~5)으로 확인한다. 주소는 문서용 예시 대역(RFC 5737)과 docker 브리지 대역이다.
  */
 const ROOT = join(__dirname, '..');
 const HOST_SIDE = '172.18.0.1';
@@ -39,6 +40,13 @@ describe('TRUST_PROXY 를 앞단 단계 수로 읽는다 (T-188)', () => {
   it('모르는 값은 조용히 끄지 않고 기동을 멈춘다 — 예전에는 2 를 넣어도 신뢰가 꺼졌다', () => {
     for (const bad of ['6', '9', '10', '02', '-1', '1.5', 'abc', 'TRUE', 'yes', '2 hops']) {
       expect(() => trustProxyHops(bad), bad).toThrow(/TRUST_PROXY/);
+    }
+  });
+
+  it('상한은 MAX_TRUST_PROXY_HOPS 하나로 정한다 — 두 자리 수도 같은 비교로 거른다', () => {
+    expect(trustProxyHops(String(MAX_TRUST_PROXY_HOPS))).toBe(MAX_TRUST_PROXY_HOPS);
+    for (const over of [MAX_TRUST_PROXY_HOPS + 1, 10, 12, 99]) {
+      expect(() => trustProxyHops(String(over)), String(over)).toThrow(new RegExp(`0~${MAX_TRUST_PROXY_HOPS}`));
     }
   });
 });
@@ -160,11 +168,14 @@ function locationBlocks(conf: string): string[] {
 }
 
 describe('nginx 가 X-Forwarded-For 에 자기가 본 주소를 덧붙인다 — 운영 2단계의 전제 (T-188)', () => {
-  it('api 로 넘기는 location 마다 $proxy_add_x_forwarded_for 한 줄이고, real_ip 로 주소를 바꾸지 않는다', () => {
+  it('proxy_pass 가 있는 location 마다 $proxy_add_x_forwarded_for 한 줄이고, real_ip 로 주소를 바꾸지 않는다', () => {
     const conf = readFileSync(join(ROOT, 'apps/web/nginx.conf'), 'utf8');
-    const toApi = locationBlocks(conf).filter((b) => /proxy_pass\s+http:\/\/api[:/]/.test(b));
-    expect(toApi.length).toBeGreaterThanOrEqual(2);
-    for (const block of toApi) {
+    // 넘기는 곳의 이름(api·upstream·변수)과 상관없이 proxy_pass 가 있는 location 을 모두 본다. location 밖이나 겹친 location 의
+    // proxy_pass 는 수가 맞지 않아 걸린다
+    const toUpstream = locationBlocks(conf).filter((b) => /\bproxy_pass\b/.test(b));
+    expect(toUpstream).toHaveLength((conf.match(/\bproxy_pass\b/g) ?? []).length);
+    expect(toUpstream.filter((b) => /proxy_pass\s+http:\/\/api[:/]/.test(b)).length).toBeGreaterThanOrEqual(2);
+    for (const block of toUpstream) {
       expect(block.match(/proxy_set_header\s+X-Forwarded-For\s/gi) ?? [], block.split('\n')[0]).toHaveLength(1);
       expect(block, block.split('\n')[0]).toMatch(/proxy_set_header\s+X-Forwarded-For\s+\$proxy_add_x_forwarded_for;/);
     }
@@ -182,6 +193,13 @@ describe('main.ts 가 같은 함수로 단계를 건다 (T-188)', () => {
     expect(read).toBeLessThan(create);
     expect(apply).toBeGreaterThan(create);
     expect(main).not.toMatch(/trust proxy/);
+  });
+
+  it('기동 로그의 머리 글자를 운영 점검 스크립트와 함께 쓴다 — 한쪽만 바꾸면 반영 뒤 점검 1 이 "없음"이 된다', () => {
+    const main = readFileSync(join(ROOT, 'apps/api/src/main.ts'), 'utf8');
+    const script = readFileSync(join(ROOT, 'scripts/oracle/client-ip-check.sh'), 'utf8');
+    expect(main).toContain('console.log(`${TRUST_PROXY_LOG_LABEL}: ${proxyHops}`)');
+    expect(script).toContain(`grep -a '${TRUST_PROXY_LOG_LABEL}'`);
   });
 });
 

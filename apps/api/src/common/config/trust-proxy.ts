@@ -15,6 +15,9 @@
 /** 앞단이 이보다 많을 리는 없다 — 넘으면 오타로 보고 멈춘다(크게 믿을수록 위조를 받아들인다). */
 export const MAX_TRUST_PROXY_HOPS = 5;
 
+/** 기동 로그에 단계 수를 남기는 줄의 머리 — 운영 점검(scripts/oracle/client-ip-check.sh)이 이 글자로 찾는다 */
+export const TRUST_PROXY_LOG_LABEL = '앞단 프록시 신뢰 단계';
+
 /**
  * 값을 믿을 단계 수로 읽는다. 비었거나 '0'·'false' 면 0(믿지 않음 — `req.ip` 는 소켓 상대),
  * '1'·'true' 는 1(예전에 받던 두 값 그대로 — 'true' 를 express 처럼 '모든 단계'로 읽지 않는다), '2'~'5' 는 그 수.
@@ -24,7 +27,7 @@ export function trustProxyHops(raw: string | undefined): number {
   const value = (raw ?? '').trim();
   if (value === '' || value === '0' || value === 'false') return 0;
   if (value === 'true') return 1;
-  if (/^[1-9]$/.test(value) && Number(value) <= MAX_TRUST_PROXY_HOPS) return Number(value);
+  if (/^[1-9]\d*$/.test(value) && Number(value) <= MAX_TRUST_PROXY_HOPS) return Number(value);
   throw new Error(
     `TRUST_PROXY 는 앞단 프록시 단계 수(0~${MAX_TRUST_PROXY_HOPS})나 true·false 여야 합니다(받은 값: '${value}'). ` +
       '운영은 사용자 → 호스트 Caddy → web(nginx) → api 라 2 다.',
