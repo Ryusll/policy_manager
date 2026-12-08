@@ -31,6 +31,10 @@ def main():
     for key in ("SEED_DEMO_DATA", "ENABLE_SWAGGER", "ALLOW_LEGACY_BASELINE"):
         if env[key] != "false":
             errors.append(f"{key}는 false여야 합니다.")
+    # 요청 횟수 제한은 사용자 IP 로 센다 — 앞단 단계 수가 경로(사용자 → 호스트 Caddy → web → api)와 맞아야 한다(T-188)
+    if env.get("TRUST_PROXY") != "2":
+        errors.append("TRUST_PROXY는 2여야 합니다(사용자 → 호스트 Caddy → web → api). "
+                      "앞단을 바꿨으면 런북 7-12 대로 다시 잰 뒤 이 검사와 함께 고치세요.")
     for name, service in services.items():
         for port in service.get("ports", []):
             if name != "web" or port.get("host_ip") != "127.0.0.1":
@@ -40,7 +44,7 @@ def main():
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("운영 설정 검사 통과: HTTPS, 시크릿, 데모 비활성화, 내부 포트")
+    print("운영 설정 검사 통과: HTTPS, 시크릿, 데모 비활성화, 내부 포트, 앞단 단계")
     return 0
 
 

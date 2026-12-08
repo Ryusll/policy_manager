@@ -60,6 +60,7 @@ services:
       PORT: 3000
       # Single browser-facing URL → CORS, OAuth redirect, Google callback path (${PUBLIC_URL}/api/auth/google/callback)
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      # 앞단 프록시 단계 수(T-188) — 브라우저 → web(nginx) → api. 운영은 Caddy 가 하나 더 있어 2(docker-compose.oracle.yml)
       TRUST_PROXY: "1"
       # 데모 계정(admin@demo.com / password123) 생성 여부.
       # 터널·상시 서버 등 외부에서 열리는 배포에서는 반드시 false 로 둔다.

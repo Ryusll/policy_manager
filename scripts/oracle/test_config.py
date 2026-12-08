@@ -59,6 +59,22 @@ class OracleConfigTest(unittest.TestCase):
         self.assertEqual(env['CORS_ORIGIN'], env['PUBLIC_URL'])
         for key in ['SEED_DEMO_DATA', 'ALLOW_LEGACY_BASELINE', 'ENABLE_SWAGGER']:
             self.assertEqual(env[key], 'false')
+        self.assertEqual(env['TRUST_PROXY'], '2')
+
+    def test_trust_proxy_must_match_front_proxy_chain(self):
+        """T-188 요청 횟수 제한은 사용자 IP 로 센다 — 운영은 사용자 → 호스트 Caddy → web → api 라 앞단 단계가 2 여야 한다"""
+        config = self.config()
+        env = config['services']['api']['environment']
+        for bad in ['1', 'true', '3', '', None]:
+            if bad is None:
+                env.pop('TRUST_PROXY', None)
+            else:
+                env['TRUST_PROXY'] = bad
+            result = self.validate(config)
+            self.assertNotEqual(result.returncode, 0, bad)
+            self.assertIn('TRUST_PROXY', result.stderr)
+        env['TRUST_PROXY'] = '2'
+        self.assertEqual(self.validate(config).returncode, 0)
 
     def with_free_ai(self, extra):
         """T-208 무료 제공사 묶음을 켠 운영 env — 프로필 ai 로 freellmapi 컨테이너가 붙는다"""

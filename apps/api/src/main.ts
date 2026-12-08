@@ -5,20 +5,19 @@ import * as cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { assertProductionSecrets } from './common/config/secrets-guard';
+import { applyTrustProxy, trustProxyHops } from './common/config/trust-proxy';
 
 async function bootstrap() {
   // 개발용 기본 시크릿이 운영에 올라가면 여기서 기동이 멈춘다(모듈 로드 전에 확인)
   assertProductionSecrets();
+  // 요청 횟수 제한이 사용자 IP 로 세려면 앞단 프록시 단계 수가 맞아야 한다(T-188). 모르는 값이면 여기서 멈춘다
+  const proxyHops = trustProxyHops(process.env.TRUST_PROXY);
 
   const app = await NestFactory.create(AppModule);
 
-  const expressApp = app.getHttpAdapter().getInstance();
-  if (
-    process.env.TRUST_PROXY === '1' ||
-    process.env.TRUST_PROXY === 'true'
-  ) {
-    expressApp.set('trust proxy', 1);
-  }
+  applyTrustProxy(app.getHttpAdapter().getInstance(), proxyHops);
+  // 반영 뒤 점검(런북 7-12)이 이 줄로 단계 수를 본다
+  console.log('앞단 프록시 신뢰 단계: ' + proxyHops);
 
   app.use(helmet());
   app.use(cookieParser());

@@ -44,7 +44,9 @@ services:
       NODE_ENV: production
       PORT: 3000
       PUBLIC_URL: ${PUBLIC_URL:?PUBLIC_URL is required}
-      TRUST_PROXY: "1"
+      # 앞단 프록시 단계 수(T-188) — 사용자 → 호스트 Caddy → web(nginx) → api. 요청 횟수 제한이 사용자 IP 로 센다.
+      # 앞단을 바꾸면 런북 7-12 대로 다시 재고 validate-config.py 와 함께 고친다
+      TRUST_PROXY: "2"
       CORS_ORIGIN: ${PUBLIC_URL:?PUBLIC_URL is required}
       ENABLE_SWAGGER: "false"
       SEED_DEMO_DATA: "false"
@@ -93,7 +95,7 @@ services:
         VITE_PUBLIC_COMPANY_REG_NO: ${VITE_PUBLIC_COMPANY_REG_NO:-}
     restart: unless-stopped
     logging: *logging
-    # 호스트의 Caddy 또는 Tailscale Funnel이 루프백으로 접속한다.
+    # 호스트의 Caddy 또는 Tailscale Funnel이 루프백으로 접속한다. api 의 TRUST_PROXY 2 는 이 앞단 하나를 전제로 한다(런북 7-12).
     ports:
       - "127.0.0.1:${ORACLE_WEB_PORT:-8080}:80"
     depends_on:
