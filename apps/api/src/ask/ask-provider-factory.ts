@@ -11,7 +11,9 @@ import { askProviderKind } from './ask-provider-kind';
  * 무료 제공사(freellmapi)의 환경변수
  * - `AI_QA_BASE_URL` — OpenAI 호환 주소(`/v1` 까지). 기본은 같은 compose 의 내부 주소 `http://freellmapi:3001/v1`
  * - `AI_QA_API_KEY` 또는 `AI_QA_API_KEY_FILE` — freellmapi 통합 키. 파일은 freellmapi 가 뜰 때 내부 볼륨에 쓴다
- *   (`scripts/freellm/freellm-init.mjs`) — 사람이 대시보드에서 옮겨 적지 않게
+ *   (`scripts/freellm/freellm-init.mjs`) — 사람이 대시보드에서 옮겨 적지 않게. `AI_QA_API_KEY` 는 호스트에서 띄운 api 의
+ *   시험용이다 — 값이 있으면 파일을 보지 않아, 부팅 정책이 실패해 키 파일을 지워도(질문을 멈추는 장치) 계속 보낸다.
+ *   compose 는 넘기지 않고, 운영 설정 검사(`scripts/oracle/validate-config.py`)가 막는다(T-208 검토)
  * - `AI_QA_MODELS` — 허용 모델(쉼표, 앞에서부터 쓴다), `AI_QA_ALLOWED_PLATFORMS` — 허용 제공사
  */
 

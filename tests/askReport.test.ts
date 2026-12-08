@@ -40,7 +40,8 @@ describe('검토 보고서 모양 — 늘 같은 순서의 블록 (T-207)', () =
     expect(out.answerable).toBe(true);
     expect(out.problem).toBeNull();
     expect(out.blocks.map((b) => b.type)).toEqual(['paragraph', 'review', 'priorities', 'paragraph', 'paragraph']);
-    expect(out.blocks[0]).toEqual({ type: 'paragraph', text: '이 규정은 관련 법령과 **대체로 부합**합니다 .' });
+    // 근거 번호를 지운 자리의 공백은 마침표 앞에 남지 않는다(T-207 재검토)
+    expect(out.blocks[0]).toEqual({ type: 'paragraph', text: '이 규정은 관련 법령과 **대체로 부합**합니다.' });
     expect(out.blocks[2]).toEqual({
       type: 'priorities',
       kind: 'amend',

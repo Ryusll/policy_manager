@@ -10,8 +10,19 @@ import {
   type AnswerAcceptor,
   type AskProvider,
 } from './ask-provider';
+import { ASK_CHECK_SETUP, AskOfflistError, withUsage } from './ask-failure';
 import { REPORT_SCHEMA, REPORT_SYSTEM } from './ask-report-prompt';
-import { baseModel, errorCode, num, parseJsonLoose } from './ask-openai-util';
+import {
+  errorCode,
+  parseJsonLoose,
+  routeProblem,
+  tokensOf,
+  type Attempt,
+  type OpenAiCompatConfig,
+  type Step,
+  type Tokens,
+  type UsageBody,
+} from './ask-openai-util';
 
 export { FREE_DEFAULT_MODELS, FREE_DEFAULT_PLATFORMS } from './ask-openai-util';
 
@@ -27,31 +38,7 @@ export { FREE_DEFAULT_MODELS, FREE_DEFAULT_PLATFORMS } from './ask-openai-util';
  * - 질문·본문·답은 로그에 남기지 않는다(컨테이너 로그는 질문 기록의 90일 파기 밖이다) — 모델 이름·상태·사유만 남긴다.
  */
 
-export interface OpenAiCompatConfig {
-  /** `/v1` 까지(끝의 `/` 없이) */
-  baseUrl: string;
-  /** 부를 때마다 읽는다 — 통합 키 파일이 api 보다 늦게 생겨도 다시 띄우지 않고 쓰게 */
-  apiKey: () => string;
-  models: string[];
-  /** 허용 제공사 — null 이면 `X-Routed-Via` 를 보지 않는다(제공사를 알려 주지 않는 일반 OpenAI 호환 주소) */
-  allowedPlatforms: string[] | null;
-  timeoutMs?: { select: number; answer: number };
-  /** 한 단계 안에서 모델을 바꿔 가며 쓰는 시간 상한 — 웹 서버의 질문 대기(180초) 안에 두 단계가 끝나게 */
-  budgetMs?: { select: number; answer: number };
-  fetchImpl?: typeof fetch;
-  now?: () => number;
-}
-
-type Step = 'select' | 'answer';
-type Tokens = Omit<AiUsage, 'model'>;
-type Attempt =
-  | { kind: 'ok'; raw: unknown; tokens: Tokens; servedBy: string }
-  | {
-      kind: 'auth' | 'offlist' | 'limit' | 'unavailable' | 'error' | 'format' | 'refused' | 'schema-unsupported';
-      reason: string;
-      tokens?: Tokens;
-      servedBy?: string;
-    };
+export type { OpenAiCompatConfig } from './ask-openai-util';
 
 /** 서버 설정 문제 — 회사 관리자가 고칠 수 없어 아스트룸에 묻게 한다 */
 const SETUP_PENDING = 'AI 연결 설정(키)이 아직 준비되지 않았습니다. 아스트룸에 문의해 주세요.';
@@ -94,6 +81,11 @@ export class OpenAiCompatAskProvider implements AskProvider {
     }
   }
 
+  /** 지금 보낼 수 있는가(점검 중·키 없음이면 던진다) — 가드는 이것을 통과해야 'AI 를 불렀다'로 센다(ask-notice.ts) */
+  ready(): void {
+    this.readyKey();
+  }
+
   answer(input: { context: string; question: string }, beforeRetry?: () => Promise<void>, accept?: AnswerAcceptor) {
     return this.call(
       'answer',
@@ -113,20 +105,19 @@ export class OpenAiCompatAskProvider implements AskProvider {
     beforeRetry?: () => Promise<void>,
     accept?: AnswerAcceptor,
   ): Promise<{ raw: unknown; usage: AiUsage }> {
-    if (this.now() < this.blockedUntil) {
-      throw new ServiceUnavailableException('AI 연결 설정을 점검해야 합니다. 아스트룸에 문의해 주세요.');
-    }
-    const key = this.cfg.apiKey();
-    if (!key) throw new ServiceUnavailableException(SETUP_PENDING);
+    let key = this.readyKey();
     const started = this.now();
     const total: Tokens = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     const kinds: Attempt['kind'][] = [];
     const notes: string[] = [];
+    // 지금까지 쓴 사용량 — 실패에도 실어 질문 기록의 토큰 합과 실측 로그(넘어간 시도)에서 빠지지 않게 한다
+    const usageNow = (model = ''): AiUsage => ({ model, ...total, ...(notes.length ? { tried: notes.map((n) => `${step} ${n}`) } : {}) });
     // 근거 번호가 맞지 않은 답 — 다음 모델로 다시 받되, 더 나은 답이 없으면 쓴다('last-resort')
     let fallback: { raw: unknown; servedBy: string } | null = null;
     let sent = false;
     // 보내기 직전: 첫 전송은 가드가 이미 회사 상태를 봤다. 그 뒤로는(같은 모델에 JSON 모드로 다시 보낼 때도) 보내기 직전마다
-    // 확인한다(T-146). 남은 시간이 없으면 null
+    // 회사 상태(T-146)와 점검 중 차단·통합 키를 다시 본다 — 다른 질문이 허용 밖 제공사를 만나 막은 뒤에는 이 질문도 더
+    // 보내지 않는다(T-208 마지막 검토). 남은 시간이 없으면 null
     const beforeSend = async (): Promise<number | null> => {
       const left = this.budgetMs[step] - (this.now() - started);
       if (sent) {
@@ -134,7 +125,12 @@ export class OpenAiCompatAskProvider implements AskProvider {
           notes.push('시간 상한');
           return null;
         }
-        if (beforeRetry) await beforeRetry();
+        try {
+          key = this.readyKey();
+          if (beforeRetry) await beforeRetry();
+        } catch (e) {
+          throw withUsage(e, usageNow());
+        }
       }
       sent = true;
       return Math.max(1_000, Math.min(this.timeoutMs[step], left));
@@ -158,7 +154,7 @@ export class OpenAiCompatAskProvider implements AskProvider {
         const verdict = accept ? accept(r.raw) : true;
         if (verdict === true) {
           if (notes.length) this.log.log(`AI ${step}: ${model} 에서 받음(앞서 ${notes.join(', ')})`);
-          return { raw: r.raw, usage: { model: r.servedBy, ...total } };
+          return { raw: r.raw, usage: usageNow(r.servedBy) };
         }
         if (verdict === 'last-resort' && !fallback) fallback = { raw: r.raw, servedBy: r.servedBy };
         kinds.push('format');
@@ -167,34 +163,42 @@ export class OpenAiCompatAskProvider implements AskProvider {
       }
       if (r.kind === 'auth') {
         this.log.error(`AI 인증 실패(${r.reason}) — 통합 키를 확인한다`);
-        throw new ServiceUnavailableException('AI 연결 설정(키)이 올바르지 않습니다. 아스트룸에 문의해 주세요.');
+        throw withUsage(new ServiceUnavailableException('AI 연결 설정(키)이 올바르지 않습니다. 아스트룸에 문의해 주세요.'), usageNow());
       }
       if (r.kind === 'offlist') {
         this.blockedUntil = this.now() + 10 * 60_000;
         this.log.error(`허용하지 않은 제공사가 답함(${r.servedBy || '제공사 표시 없음'}) — freellmapi 설정을 점검한다. 10분 동안 보내지 않음`);
-        throw new ServiceUnavailableException('AI 연결 설정을 점검해야 합니다. 아스트룸에 문의해 주세요.');
+        notes.push(`${model} 허용 밖 제공사`);
+        throw new AskOfflistError(r.servedBy ?? '', usageNow());
       }
       kinds.push(r.kind);
       notes.push(`${model} ${r.reason}`);
     }
     if (fallback) {
       this.log.warn(`AI ${step}: 더 나은 답이 없어 근거가 맞지 않은 답으로 끝냄 — ${notes.join(', ')}`);
-      return { raw: fallback.raw, usage: { model: fallback.servedBy, ...total } };
+      return { raw: fallback.raw, usage: usageNow(fallback.servedBy) };
     }
     this.log.warn(`AI ${step} 실패 — ${notes.join(', ')}`);
-    const usage: AiUsage = { model: '', ...total };
+    const usage = usageNow();
     if (kinds.includes('format')) throw new AskBadResponseError(ASK_FORMAT_FAILED, usage);
     if (kinds.length > 0 && kinds.every((k) => k === 'unavailable')) {
       this.log.error('허용 모델 모두 쓸 수 없음(제공사 키 없음·카탈로그에 없음) — freellmapi 키와 AI_QA_MODELS 를 확인한다');
-      throw new ServiceUnavailableException('AI 연결 설정(제공사 키)이 아직 준비되지 않았습니다. 아스트룸에 문의해 주세요.');
+      throw withUsage(new ServiceUnavailableException('AI 연결 설정(제공사 키)이 아직 준비되지 않았습니다. 아스트룸에 문의해 주세요.'), usage);
     }
     if (kinds.length > 0 && kinds.every((k) => k === 'limit' || k === 'unavailable')) {
-      throw new ServiceUnavailableException('무료 AI 사용량이 지금 모두 찼습니다. 잠시 후 다시 물어 주세요.');
+      throw withUsage(new ServiceUnavailableException('무료 AI 사용량이 지금 모두 찼습니다. 잠시 후 다시 물어 주세요.'), usage);
     }
     if (kinds.includes('refused') && kinds.every((k) => k === 'refused' || k === 'limit' || k === 'unavailable')) {
       throw new AskRefusedError('provider', usage);
     }
-    throw new BadGatewayException('AI 답변을 받지 못했습니다. 잠시 후 다시 물어 주세요.');
+    throw withUsage(new BadGatewayException('AI 답변을 받지 못했습니다. 잠시 후 다시 물어 주세요.'), usage);
+  }
+
+  private readyKey(): string {
+    if (this.now() < this.blockedUntil) throw new ServiceUnavailableException(ASK_CHECK_SETUP);
+    const key = this.cfg.apiKey();
+    if (!key) throw new ServiceUnavailableException(SETUP_PENDING);
+    return key;
   }
 
   /** 모델 하나에 한 번 보낸다. 구조화 출력(json_schema)을 받지 않는 모델(400)이면 'schema-unsupported' — 부르는 쪽이 다시 보낸다 */
@@ -234,6 +238,9 @@ export class OpenAiCompatAskProvider implements AskProvider {
       if (!res.ok) {
         // 오류 본문에서는 오류 코드만 본다(연결도 반납) — 본문은 남기지 않는다
         const code = errorCode(await res.text().catch(() => ''));
+        // 오류 응답에도 답한 곳이 실려 있고 그곳이 허용 밖이면 질문은 이미 그리로 나갔다 — 성공 응답과 같이 멈춘다(T-208 마지막 검토)
+        const failedAt = res.headers.get('x-routed-via')?.trim() ?? '';
+        if (failedAt && this.checkRoute(failedAt, model)?.kind === 'offlist') return { kind: 'offlist', reason: '허용 밖 제공사', servedBy: failedAt };
         if (res.status === 401 || res.status === 403) return { kind: 'auth', reason: `HTTP ${res.status}` };
         if (res.status === 429) return { kind: 'limit', reason: '한도' };
         // 그 모델에 키가 없거나(503 no_providers_configured) 카탈로그에 없다(404) — 설정 문제다
@@ -246,19 +253,13 @@ export class OpenAiCompatAskProvider implements AskProvider {
       const servedBy = res.headers.get('x-routed-via')?.trim() ?? '';
       const routed = this.checkRoute(servedBy, model);
       if (routed) {
-        await res.text().catch(() => '');
-        return routed;
+        // 답은 버리지만 처리된 호출이라 토큰은 센다 — 본문에서는 usage 만 읽는다(T-208 검토)
+        return { ...routed, tokens: tokensOf((await res.json().catch(() => null)) as UsageBody | null) };
       }
-      const data = (await res.json().catch(() => null)) as {
-        model?: string;
-        choices?: { finish_reason?: string; message?: { content?: unknown } }[];
-        usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
-      } | null;
-      const tokens: Tokens = {
-        inputTokens: num(data?.usage?.prompt_tokens),
-        outputTokens: num(data?.usage?.completion_tokens),
-        cacheReadTokens: num(data?.usage?.prompt_tokens_details?.cached_tokens),
-      };
+      const data = (await res.json().catch(() => null)) as
+        | (UsageBody & { model?: string; choices?: { finish_reason?: string; message?: { content?: unknown } }[] })
+        | null;
+      const tokens = tokensOf(data);
       const by = servedBy || data?.model || model;
       const choice = data?.choices?.[0];
       if (!choice) return { kind: 'error', reason: '빈 응답', tokens, servedBy: by };
@@ -277,14 +278,8 @@ export class OpenAiCompatAskProvider implements AskProvider {
   /** 답한 곳 확인 — 제공사가 허용 밖이면 멈추고(offlist), 모델만 목록 밖이면 그 답만 버린다. 확인할 게 없으면 null */
   private checkRoute(servedBy: string, requested: string): Attempt | null {
     if (!this.cfg.allowedPlatforms) return null;
-    const slash = servedBy.indexOf('/');
-    const platform = slash > 0 ? servedBy.slice(0, slash) : '';
-    const model = slash > 0 ? servedBy.slice(slash + 1) : '';
-    if (!platform || !this.cfg.allowedPlatforms.includes(platform)) return { kind: 'offlist', reason: '허용 밖 제공사', servedBy };
-    const served = baseModel(model);
-    if (served !== baseModel(requested) && !this.cfg.models.some((m) => baseModel(m) === served)) {
-      return { kind: 'unavailable', reason: `목록 밖 모델(${model})`, servedBy };
-    }
-    return null;
+    const problem = routeProblem(servedBy, requested, this.cfg.allowedPlatforms, this.cfg.models);
+    if (problem === 'offlist') return { kind: 'offlist', reason: '허용 밖 제공사', servedBy };
+    return problem ? { kind: 'unavailable', reason: `목록 밖 모델(${problem.model})`, servedBy } : null;
   }
 }

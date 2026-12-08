@@ -16,7 +16,7 @@ import { AskFollowUpChip } from '../components/AskFollowUpChip';
 import { useI18n } from '../i18n/useI18n';
 import { ASK_STATUS_KEY, useAskStatus } from '../hooks/useAskStatus';
 import { useIncomingQuestion } from '../hooks/useIncomingQuestion';
-import { canAskNow, normalizeQuestion } from '../lib/askQuestion';
+import { canAskNow, normalizeQuestion, turnsAfterAnswer } from '../lib/askQuestion';
 import { roleCanOpen } from '../lib/viewerAccess';
 import { errorCode, serverMessage } from '../lib/apiError';
 import { followUpAfterAnswer, followUpAfterError, type FollowUp } from '../lib/askFollowUp';
@@ -33,6 +33,8 @@ import { followUpAfterAnswer, followUpAfterError, type FollowUp } from '../lib/a
  */
 
 interface Turn {
+  /** 이 답의 질문 기록 id — 턴의 key(lib/askQuestion turnsAfterAnswer) */
+  id: string;
   question: string;
   result: AskResult;
   /** 물을 때 고른 범위 — 비었으면 회사 전체 */
@@ -64,7 +66,7 @@ export default function AskPage() {
       askApi.ask(v.question, v.policyIds, v.parentId),
     onSuccess: (result, v) => {
       // 물을 때 고른 범위를 답 위에 보인다 — 서버가 확인한 그때의 이름(지난 질문과 같은 값)
-      setTurns((prev) => [{ question: v.question, result, scope: result.scope, parentId: result.parentId }, ...prev].slice(0, 10));
+      setTurns((prev) => turnsAfterAnswer(prev, { id: result.id, question: v.question, result, scope: result.scope, parentId: result.parentId }));
       // 답을 냈으면 다음 질문은 이 답에 잇는다 — 답하지 못했으면 앞 잇기를 그대로 두어 다시 물을 수 있게
       setFollowUp((current) => followUpAfterAnswer(current, result, v.question));
       // 기다리는 동안 새로 쓴 질문은 남긴다 — 보낸 글 그대로일 때만 비운다
@@ -193,9 +195,9 @@ export default function AskPage() {
             {historyId ? (
               <AskHistoryView id={historyId} canOpenLaws={canOpenLaws} onFollowUp={followFromHistory} followUpDisabled={asking} />
             ) : (
-              turns.map((turn, i) => (
+              turns.map((turn) => (
                 <AskTurnView
-                  key={turns.length - i}
+                  key={turn.id}
                   question={turn.question}
                   result={turn.result}
                   scope={turn.scope}

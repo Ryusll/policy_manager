@@ -19,6 +19,17 @@ export function canSubmitQuestion(raw: string): boolean {
   return q.length >= ASK_MIN_CHARS && q.length <= ASK_MAX_CHARS;
 }
 
+/** 질문 화면에 남기는 답 수 — 더 오래된 답은 지난 질문(T-218)에서 다시 본다 */
+export const ASK_MAX_TURNS = 10;
+
+/**
+ * 새 답을 맨 앞에 더한 턴 목록(최근 ASK_MAX_TURNS 개). 턴은 답의 기록 id 로 구분해 그것을 key 로 쓴다 — 자리 번호로 구분하면
+ * 목록이 찬 뒤 새 답이 올 때 앞 턴의 펼침 상태가 다른 답에 옮겨 붙는다(T-207 검토). 같은 기록이 다시 오면 앞 것을 뺀다
+ */
+export function turnsAfterAnswer<T extends { id: string }>(prev: readonly T[], turn: T): T[] {
+  return [turn, ...prev.filter((t) => t.id !== turn.id)].slice(0, ASK_MAX_TURNS);
+}
+
 /** 지금 물을 수 있는가 — 서버에 AI 가 있고, 회사가 켰다(동의한 고지 판이 지금 판일 때만 enabled) */
 export function canAskNow(status: { configured: boolean; enabled: boolean } | null | undefined): boolean {
   return !!status?.configured && !!status?.enabled;

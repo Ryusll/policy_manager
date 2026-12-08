@@ -4,8 +4,10 @@ import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Scale 
 import type { AskAnswerResult, AskBlock, AskCitation, AskLawCitation, AskResult, AskReviewRow, AskVerdict } from '../api/ask';
 import { useI18n } from '../i18n/useI18n';
 import { articleHash } from '../lib/articleAnchor';
+import { renderableBlocks } from '../lib/askBlocks';
 import { renderInline } from '../lib/inlineBold';
 import { formatArticleJo, formatClauseHang, formatItemMok } from '../lib/legalArticleLabel';
+import { EmptyState } from './ui/EmptyState';
 
 /**
  * T-207 규정 질문 답 — 검토 보고서 모양(SRS SEARCH-7). 서버가 고정된 순서로 보낸 블록을 그대로 그린다:
@@ -108,6 +110,7 @@ function Block({ block }: { block: AskBlock }) {
       </ul>
     );
   }
+  // 남은 것은 T-207 전의 표 — 블록은 lib/askBlocks 가 그릴 수 있는 모양만 걸러 넘긴다
   return (
     <div className="overflow-x-auto rounded-lg border border-gray-200">
       <table className="min-w-full text-[13px]">
@@ -154,18 +157,23 @@ function Reviewed({ consulted }: { consulted: AskResult['consulted'] }) {
         {t('ask.answer.reviewed', { n: consulted.length })}
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
-      {open && (
-        <ul className="mt-1.5 ml-5 space-y-0.5">
-          {consulted.map((c) => (
-            <li key={`${c.policyId}-${c.number}-${c.branchNumber ?? 0}`}>
-              <Link to={`/policies/${c.policyId}${articleHash(c)}`} className="hover:underline">
-                {c.policyTitle} · {c.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      {open && <ReviewedList consulted={consulted} />}
     </div>
+  );
+}
+
+/** 펼친 '규정 검토' — AI 가 읽은 조문마다 규정 상세(그 조)로 가는 바로가기 */
+export function ReviewedList({ consulted }: { consulted: AskResult['consulted'] }) {
+  return (
+    <ul className="mt-1.5 ml-5 space-y-0.5" data-testid="ask-reviewed-list">
+      {consulted.map((c) => (
+        <li key={`${c.policyId}-${c.number}-${c.branchNumber ?? 0}`}>
+          <Link to={`/policies/${c.policyId}${articleHash(c)}`} className="hover:underline">
+            {c.policyTitle} · {c.label}
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -260,15 +268,24 @@ function LawCitations({ laws, canOpenLaws }: { laws: AskLawCitation[]; canOpenLa
 /** 답할 수 있었던 결과의 본문 — 검토 보고서 모양. `canOpenLaws` — 법령 화면에 들어갈 수 있는 역할(관리자·편집자) */
 export function AskAnswer({ result, canOpenLaws = false }: { result: AskAnswerResult; canOpenLaws?: boolean }) {
   const { t } = useI18n();
+  // 모양이 틀린 블록·행(지난 질문의 옛 답 등)은 빼고 그린다 — 하나 때문에 답 전체가 깨지지 않게(T-207)
+  const blocks = renderableBlocks(result.blocks);
   return (
     <div className="space-y-4" data-testid="ask-answer">
       <Reviewed consulted={result.consulted} />
-      <div className="space-y-4 text-sm leading-relaxed text-gray-800">
-        {result.blocks.map((b, i) => (
-          <Block key={i} block={b} />
-        ))}
-      </div>
-      <p className="text-[11px] text-gray-500">{t('ask.answer.opinion')}</p>
+      {blocks.length > 0 ? (
+        <>
+          <div className="space-y-4 text-sm leading-relaxed text-gray-800">
+            {blocks.map((b, i) => (
+              <Block key={i} block={b} />
+            ))}
+          </div>
+          <p className="text-[11px] text-gray-500">{t('ask.answer.opinion')}</p>
+        </>
+      ) : (
+        // 그릴 블록이 하나도 남지 않으면 빈 자리 대신 까닭과 할 일을 보인다(T-207 검토)
+        <EmptyState compact title={t('ask.answer.empty')} description={t('ask.answer.emptyHint')} />
+      )}
       {result.citations.length > 0 && <Citations citations={result.citations} />}
       <LawCitations laws={result.lawCitations ?? []} canOpenLaws={canOpenLaws} />
     </div>

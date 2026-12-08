@@ -23,6 +23,9 @@ export class ApiError extends Error {
     const msg = typeof body?.message === 'string' ? body.message : Array.isArray(body?.message) ? body.message.join(', ') : '';
     super(`${method} ${maskPath(path)} → ${status}${msg ? ` ${msg.slice(0, 200)}` : ''}`);
     this.status = status;
+    this.method = method;
+    /** 가린 경로 — 어느 요청이 거절됐는지(토큰 갱신인지 본 요청인지) 부르는 쪽이 가른다 */
+    this.path = maskPath(path);
     this.body = body;
     this.config = config;
   }
@@ -74,11 +77,14 @@ export function createClient({ base, fetchImpl = fetch, paceMs = 700, sleepImpl 
   const notApi = (status, method, path) =>
     new ApiError(status, method, path, { message: 'JSON 이 아닌 응답 — 주소가 VEDA API(/api)를 가리키는지 확인하세요' }, { config: true });
 
-  /** 요청 한도(429)면 Retry-After 만큼 기다렸다 RETRY_429 번까지 다시 보낸다 — 토큰 갱신도 같다(9차 #8: 갱신의 429 하나로 실행이 멈췄다) */
+  /**
+   * 요청 한도(429)면 Retry-After 만큼 기다렸다 RETRY_429 번까지 다시 보낸다 — 토큰 갱신도 같다(9차 #8: 갱신의 429 하나로 실행이 멈췄다).
+   * 본문에 code 가 있는 429 는 업무 한도(규정 질문 월 한도 AI_QA_MONTHLY_LIMIT 등)라 기다려도 풀리지 않아 다시 보내지 않는다(T-207 검토)
+   */
   async function sendPatiently(method, path, body, auth, what = '요청') {
     for (let attempt = 0; ; attempt++) {
       const r = await send(method, path, body, auth);
-      if (r.status !== 429 || attempt >= RETRY_429) return r;
+      if (r.status !== 429 || r.data?.code || attempt >= RETRY_429) return r;
       const s = r.retryAfter || 15;
       log(`  ${what} 한도에 걸려 ${s}초 기다렸다 다시 보냅니다.`);
       await sleepImpl(s * 1000);

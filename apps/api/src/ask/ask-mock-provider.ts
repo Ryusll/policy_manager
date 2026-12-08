@@ -1,4 +1,5 @@
 import { BadGatewayException } from '@nestjs/common';
+import { AskOfflistError } from './ask-failure';
 import { ASK_FORMAT_FAILED, AskBadResponseError, AskRefusedError, type AiUsage, type AnswerAcceptor, type AskProvider } from './ask-provider';
 
 /**
@@ -11,6 +12,7 @@ import { ASK_FORMAT_FAILED, AskBadResponseError, AskRefusedError, type AiUsage, 
  * - "[형식]"이면 표를 비운 답을 낸다 — 서버가 형식 미달로 보고 안내로 끝내는지 시험한다(SEARCH-7).
  * - 실패 시험: "[실패]"면 호출 실패(502), "[거절]"이면 고르기 단계에서 AI 가 거절한 것으로 한다 — 둘 다 월 한도에 세야 한다.
  * - "[느림]"이면 고르기가 1.5초 걸린다 — 그 사이에 끈 회사는 조문 본문을 보내지 않는지 본다(T-146).
+ * - "[허용밖]"이면 답하기 단계에서 허용 밖 제공사가 답한 것으로 한다 — 질문 기록에 답한 곳이 남고 한도에 세는지 본다(T-208).
  */
 export class MockAskProvider implements AskProvider {
   readonly name = 'mock' as const;
@@ -29,6 +31,7 @@ export class MockAskProvider implements AskProvider {
   }
 
   answer(input: { context: string; question: string }, _beforeRetry?: () => Promise<void>, accept?: AnswerAcceptor) {
+    if (input.question.includes('[허용밖]')) return Promise.reject(new AskOfflistError('mock-offlist/some-model'));
     const raw = this.report(input);
     if (accept && accept(raw) === false) return Promise.reject(new AskBadResponseError(ASK_FORMAT_FAILED, this.usage));
     return Promise.resolve({ raw, usage: this.usage });

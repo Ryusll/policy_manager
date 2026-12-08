@@ -125,7 +125,7 @@ services:
 
   # T-208 규정 질문 무료 제공사 묶음(freellmapi, ADR-0028) — 프로필 ai 로만 뜬다(.env 에 COMPOSE_PROFILES=ai).
   # 허용 제공사(Google·Groq) 키와 관리자 계정은 .env 의 FREELLMAPI_* (.env.example). 버전은 태그+digest 로 고정하고 자동 갱신은 쓰지 않는다.
-  # 개발에서는 대시보드 확인용으로 호스트 루프백 3901 에만 연다(운영 구성은 포트를 열지 않는다).
+  # 개발 구성도 운영처럼 호스트 포트를 열지 않는다 — 관리 API 는 컨테이너 안에서 부른다(docker compose exec freellmapi …).
   freellmapi:
     profiles: ["ai"]
     image: ghcr.io/tashfeenahmed/freellmapi:v0.16.23@sha256:845a4b568a20fffd5112e1b9c0258e7782d9eabbba2430612d2f7c811eee267e
@@ -146,8 +146,6 @@ services:
       - freellmapi_data:/app/server/data
       - freellm_shared:/veda-shared
       - ./scripts/freellm:/veda:ro
-    ports:
-      - "127.0.0.1:3901:3001"
     healthcheck:
       # 서버가 살아 있고 통합 키가 공유 볼륨에 있어야 정상 — 부팅 정책(freellm-init)이 실패하면 배포에서 바로 보이게
       test: ["CMD", "sh", "-c", "test -s /veda-shared/unified-key && node -e \"fetch('http://127.0.0.1:3001/api/ping').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]

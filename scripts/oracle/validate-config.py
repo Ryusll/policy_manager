@@ -35,12 +35,24 @@ def main():
         for port in service.get("ports", []):
             if name != "web" or port.get("host_ip") != "127.0.0.1":
                 errors.append(f"{name}: 허용하지 않은 외부 포트가 있습니다.")
+    errors.extend(check_ai_provider(env))
     errors.extend(check_free_ai(services, env))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
     print("운영 설정 검사 통과: HTTPS, 시크릿, 데모 비활성화, 내부 포트")
     return 0
+
+
+def check_ai_provider(api_env):
+    """규정 질문 제공사 — 운영에 모의 AI(mock)를 둘 수 없다. mock 은 Anthropic 고지(판 3)를 그대로 써서, 그 판에 동의한
+    회사가 모의 답을 실제 답처럼 받는다. 통합 키를 값(AI_QA_API_KEY)으로 넣으면 키 파일을 지워 멈추는 장치를 건너뛴다(T-208 검토)."""
+    errors = []
+    if (api_env.get("AI_QA_PROVIDER") or "").strip().lower() == "mock":
+        errors.append("AI_QA_PROVIDER=mock 은 통합 시험용이라 운영에 쓸 수 없습니다(비우거나 freellmapi·anthropic).")
+    if (api_env.get("AI_QA_API_KEY") or "").strip():
+        errors.append("AI_QA_API_KEY 는 운영에 둘 수 없습니다(통합 키는 키 파일로만 — 부팅 정책이 실패하면 지워 질문을 멈춘다).")
+    return errors
 
 
 def check_free_ai(services, api_env):

@@ -67,6 +67,7 @@ describe('규정 질문 답 모양·법령 근거 (T-207·T-209)', () => {
     if (!lawIds.length) return;
     const ids = lawIds.map((id) => `'${id}'`).join(',');
     sql(`
+      DELETE FROM amendment_candidates WHERE change_event_id IN (SELECT id FROM law_change_events WHERE law_id IN (${ids}));
       DELETE FROM law_links WHERE law_article_id IN (SELECT id FROM law_articles WHERE law_id IN (${ids}));
       DELETE FROM laws WHERE id IN (${ids});
       DELETE FROM law_sources WHERE id = '${sourceId}';
@@ -102,6 +103,20 @@ describe('규정 질문 답 모양·법령 근거 (T-207·T-209)', () => {
     expect(after.used).toBe(before.used + 1);
   });
 
+  it('허용 밖 제공사가 답하면 그 답은 버리고 점검 안내(503) — 질문 기록에 답한 곳을 남기고, 이미 나갔으니 한도에 센다 (T-208)', async (ctx) => {
+    if (!mock) ctx.skip();
+    const before = (await api('/ask/status', { token: t.token })).body;
+    const res = await ask('안전조치 [허용밖]');
+    expect(res.status).toBe(503);
+    expect(res.body.message).toBe('AI 연결 설정을 점검해야 합니다. 아스트룸에 문의해 주세요.');
+    expect(JSON.stringify(res.body)).not.toContain('mock-offlist'); // 화면에는 답한 곳을 싣지 않는다
+    const after = (await api('/ask/status', { token: t.token })).body;
+    expect(after.used).toBe(before.used + 1);
+    const row = sql(`SELECT l.ai_called || '|' || l.failure FROM ai_qa_logs l JOIN tenants tn ON tn.id = l.tenant_id
+      WHERE tn.slug = '${t.slug}' ORDER BY l.created_at DESC LIMIT 1;`);
+    expect(row).toBe('true|offlist:mock-offlist/some-model — AI 연결 설정을 점검해야 합니다. 아스트룸에 문의해 주세요.');
+  });
+
   it('확정 연결의 법령 조문을 근거로 준다 — 조 머리면 아래 항까지, 준 적 없는 법령 번호는 버린다 (T-209)', async (ctx) => {
     if (!mock) ctx.skip();
     const [head] = seedLaw('통합시험보호법', [
@@ -121,6 +136,36 @@ describe('규정 질문 답 모양·법령 근거 (T-207·T-209)', () => {
     expect(body.lawCitations[0]).toMatchObject({ lawName: '통합시험보호법', label: '제29조', scheduledOn: null });
     expect(body.lawCitations[0].content).toContain('안전성 확보');
     expect(body.blocks[1].rows[0].law).toContain('제29조');
+  });
+
+  it('시행 전 개정이 걸린 법령 조항은 오늘 시행 중 문구로 주고, 그 개정으로 만든 개정 후보(초안)는 넣지 않는다 (T-209)', async (ctx) => {
+    if (!mock) ctx.skip();
+    // 법령 행 본문은 마지막으로 반영한 판(시행 전 새 문구)이다 — 오늘 시행 중인 것은 이벤트의 앞 문구
+    const [clause] = seedLaw('후보시험법', [['41/1/', 41, 1, '제41조제1항', '① 시행 전 새 문구(넣으면 안 된다).']]);
+    const lawId = lawIds[lawIds.length - 1];
+    const link = await api('/law-links', {
+      method: 'POST',
+      token: t.token,
+      json: { lawArticleId: clause, articleId, relationType: 'obligation', evidenceText: '안전조치' },
+    });
+    expect(link.status, JSON.stringify(link.body)).toBe(201);
+    const eventId = randomUUID();
+    sql(`
+      INSERT INTO law_change_events (id, law_id, law_article_id, node_key, change_type, before_content, after_content, law_effective_date, received_via)
+        VALUES ('${eventId}', '${lawId}', '${clause}', '41/1/', 'modified', '① 오늘 시행 중인 옛 문구.', '① 시행 전 새 문구(넣으면 안 된다).', '2099-01-01', 'manual');
+      INSERT INTO amendment_candidates (id, tenant_id, article_id, base_version_id, change_event_id, law_link_id, candidate_content, rationale, diff,
+          generation_method, variant, confidence, review_state, as_of_date, planned_effective_date, updated_at)
+        SELECT '${randomUUID()}', p.tenant_id, '${articleId}', v.id, '${eventId}', '${link.body.id}', '개정 후보 초안 문구는 근거가 아니다.',
+          '{}'::jsonb, '{}'::jsonb, 'rule', 'it', 'high', 'draft', CURRENT_DATE, '2099-01-01', now()
+        FROM policies p, article_versions v WHERE p.id = '${policyId}' AND v.article_id = '${articleId}' ORDER BY v.created_at DESC LIMIT 1;
+    `);
+    const { body } = await ask('안전조치 개인정보');
+    expect(body.answerable).toBe(true);
+    const cited = body.lawCitations.find((l: any) => l.lawName === '후보시험법');
+    expect(cited).toMatchObject({ label: '제41조제1항', scheduledOn: '2099-01-01', content: '① 오늘 시행 중인 옛 문구.' });
+    const all = JSON.stringify(body);
+    expect(all).not.toContain('개정 후보 초안 문구');
+    expect(all).not.toContain('시행 전 새 문구');
   });
 
   it('추천 연결과 다른 회사 이름의 잘못된 연결은 근거가 되지 않는다 (T-209)', async (ctx) => {

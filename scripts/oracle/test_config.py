@@ -98,6 +98,34 @@ class OracleConfigTest(unittest.TestCase):
         self.assertIn('AI_QA_MODELS', result.stderr)
         self.assertIn('AI_QA_ALLOWED_PLATFORMS', result.stderr)
 
+    def test_mock_ai_provider_and_direct_key_are_rejected(self):
+        """T-208 검토 운영에 모의 AI(mock)나 값으로 넣은 통합 키(AI_QA_API_KEY)가 있으면 배포를 막는다(값은 찍지 않는다)"""
+        with open(self.env_file, 'a', encoding='utf-8') as f:
+            f.write('AI_QA_PROVIDER=mock\n')
+        config = self.config()
+        result = self.validate(config)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('AI_QA_PROVIDER=mock', result.stderr)
+        config['services']['api']['environment']['AI_QA_PROVIDER'] = ' MOCK '
+        self.assertNotEqual(self.validate(config).returncode, 0)
+        config['services']['api']['environment']['AI_QA_PROVIDER'] = ''
+        self.assertEqual(self.validate(config).returncode, 0)
+        # 통합 키를 값으로 넣으면 키 파일을 지워 멈추는 장치를 건너뛴다 — 운영에서는 막는다
+        config['services']['api']['environment']['AI_QA_API_KEY'] = 'unified-key-value'
+        result = self.validate(config)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('AI_QA_API_KEY', result.stderr)
+        self.assertNotIn('unified-key-value', result.stderr)
+
+    def test_dev_compose_free_ai_has_no_host_port_and_same_image(self):
+        """T-208 개발 compose 의 freellmapi 도 호스트 포트가 없고, 운영과 같은 digest 고정 이미지를 쓴다"""
+        result = subprocess.run(['docker', 'compose', '-f', str(ROOT / 'docker-compose.yml'), '--env-file', os.devnull,
+                                 '--profile', 'ai', 'config', '--format', 'json'], capture_output=True, text=True, check=True)
+        dev = json.loads(result.stdout)['services']['freellmapi']
+        self.assertFalse(dev.get('ports'))
+        self.assertIn('@sha256:', dev['image'])
+        self.assertEqual(dev['image'], self.with_free_ai('')['services']['freellmapi']['image'])
+
     def test_free_ai_env_editor_is_idempotent_and_quiet(self):
         """T-208 서버 env 편집기 — 값은 찍지 않고, 백업을 남기고, 암호화 키·관리자 비밀번호는 다시 돌려도 바꾸지 않는다"""
         env = dict(os.environ, ORACLE_ENV_FILE=str(self.env_file))

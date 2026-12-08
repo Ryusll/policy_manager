@@ -100,11 +100,14 @@ describe('보안·증빙 문구 기준표 (T-189)', () => {
       String.raw`api\.openai\.com`, String.raw`['"]openai['"]`, String.raw`@azure/openai`,
       String.raw`@google/genai`, String.raw`@google/generative-ai`, String.raw`generativelanguage\.googleapis`, 'vertexai',
       'bedrock', String.raw`cohere-ai|cohere\.(ai|com)`, 'mistral', 'langchain', 'ollama', 'huggingface',
+      // OpenAI 호환 추론 주소와 무료 제공사 묶음의 응답 헤더(T-208) — SDK 없이 fetch 로 부르는 경로도 알아보게
+      String.raw`chat/completions`, 'x-routed-via',
     ].join('|');
     const hits = execFileSync('git', ['grep', '-liE', AI_CLIENT, '--', 'apps', 'scripts'], { cwd: ROOT, encoding: 'utf8' })
       .split('\n')
       .filter(Boolean);
-    expect(hits.some((f) => f.startsWith('apps/api/src/ask/')), '규정 질문의 AI 호출').toBe(true);
+    // 두 제공사 경로를 모두 알아봐야 목록이 낡지 않았다는 뜻이다 — Anthropic SDK 와 무료 제공사 묶음(T-208)
+    for (const f of ['apps/api/src/ask/ask-provider.ts', 'apps/api/src/ask/ask-openai-compat.ts']) expect(hits, f).toContain(f);
     expect(hits.filter((f) => !f.startsWith('apps/api/src/ask/') && !f.endsWith('/package.json'))).toEqual([]);
   });
 
@@ -137,5 +140,37 @@ describe('보안·증빙 문구 기준표 (T-189)', () => {
       }
     }
     expect(cited).toBeGreaterThanOrEqual(20);
+  });
+});
+
+describe('무료 제공사 묶음으로 운영하는 동안의 단서 (T-208)', () => {
+  const anthropic = aiQaNotice('anthropic');
+  const free = aiQaNotice('freellmapi');
+
+  it('Anthropic 학습·보관·처리 지역 문장은 무료 제공사 고지에 없다 — 그래서 표가 그동안 쓰지 말라고 적는다 (T-208)', () => {
+    const geo = quoteOnly(row('처리 지역')['쓸 수 있는 말']);
+    expect(geo).not.toBeNull();
+    expect(anthropic.country).toContain(geo!);
+    expect(free.country).not.toContain(geo!);
+    expect(free.training).not.toBe(anthropic.training);
+    expect(free.retention).not.toContain(anthropic.retention[0]);
+    for (const topic of ['Anthropic 의 AI 학습', '처리 지역', 'Anthropic 보관']) {
+      expect(row(topic)['쓰면 안 되는 말'], topic).toContain('무료 제공사 묶음으로 운영하는 동안');
+      expect(row(topic)['풀리는 조건'], topic).toContain('D-26');
+    }
+  });
+
+  it('대표용 요약의 단서가 1번의 Anthropic 문장·3번의 보관 문장·처리 지역 문장을 막고, VEDA 자신의 약속은 남긴다 (T-208)', () => {
+    const caveats = DOC.split('\n').filter((l) => l.includes('무료 AI 제공사 묶음으로 여는 동안'));
+    expect(caveats).toHaveLength(1);
+    const caveat = caveats[0];
+    for (const s of ['1번의 Anthropic 문장', '3번의 Anthropic 보관 문장', "'처리 지역' 문장", 'D-26', '학습·사람 검토', '지정할 수 없습니다']) {
+      expect(caveat, s).toContain(s);
+    }
+    expect(caveat).toContain('"VEDA 는 고객 데이터로 AI 모델을 학습시키지 않습니다"');
+    // 막는 문장들은 실제로 요약 1번·3번에 있다 — 번호가 바뀌면 단서도 함께 고치게
+    const items = summaryItems();
+    expect(items[0]).toContain(anthropic.training.replace(/^Anthropic은/, 'Anthropic 은'));
+    expect(items[2]).toContain('Anthropic 은 받은 날부터');
   });
 });

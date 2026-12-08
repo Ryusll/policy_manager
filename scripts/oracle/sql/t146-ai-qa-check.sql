@@ -7,6 +7,9 @@
 --    T-146 배포 직후, 파기 cron 전)에는 비어 있어야 한다. 있으면 동의 절차 없이 이미 외부로 나간 것이니 사고로 다룬다.
 -- 3) 가장 오래된 질문 기록 — 파기 cron 이 돌면 지난 일수(하루 미만은 버림)가 90 을 넘지 않는다(하루 한 번, 정확히
 --    90일 기준으로 지운다). 90 을 넘으면 파기를 한 번 이상 놓친 것이다.
+-- 4) 허용 밖 제공사가 답한 질문(T-208 무료 제공사 묶음) — 실패 칸이 'offlist:' 로 시작한다. 있으면 질문이 고지 밖
+--    제공사로 나간 것이니(답하기 단계였다면 조문 본문까지) 사고로 다룬다(런북 7-9-1 8번). '표시 없음'은 답한 곳 표시가
+--    없던 경우라 유출이 아니라 형식 문제일 수도 있다.
 -- 질문·답 내용은 출력하지 않는다(회사 코드·이름·날짜·건수만).
 BEGIN TRANSACTION READ ONLY;
 
@@ -42,5 +45,17 @@ SELECT t.slug             AS 회사_코드,
 SELECT min(created_at)                                               AS 가장_오래된_기록_utc,
        date_part('day', (now() AT TIME ZONE 'UTC') - min(created_at)) AS 지난_일수
   FROM ai_qa_logs;
+
+SELECT t.slug                                   AS 회사_코드,
+       t.name                                   AS 회사_이름,
+       split_part(substr(l.failure, 9), ' — ', 1) AS 답한_곳,
+       count(*)                                 AS 질문_수,
+       min(l.created_at)                        AS 처음_utc,
+       max(l.created_at)                        AS 마지막_utc
+  FROM ai_qa_logs l
+  JOIN tenants t ON t.id = l.tenant_id
+ WHERE l.failure LIKE 'offlist:%'
+ GROUP BY t.slug, t.name, split_part(substr(l.failure, 9), ' — ', 1)
+ ORDER BY max(l.created_at) DESC;
 
 ROLLBACK;

@@ -5,6 +5,7 @@ import { todayDateOnly } from '../common/date-only';
 import { AskProvider, AskRefusedError, AiUsage } from './ask-provider';
 import { createAskProvider } from './ask-provider-factory';
 import { AI_QA_CONSENT_SELECT, aiQaNotice, aiQaState, assertAskAllowed, guardProvider } from './ask-notice';
+import { askFailureText, logTried } from './ask-failure';
 import { AskConsentService } from './ask-consent.service';
 import { answerStep, type AskCitation, type AskLawCitation } from './ask-answer';
 import { checkedScope, inForceRows, keywordGroups, type AskScopePolicy } from './ask-candidates';
@@ -219,7 +220,8 @@ export class AskService {
       snapshot?: Pick<AskResult, 'citations' | 'lawCitations' | 'consulted'>;
     },
   ) {
-    const sum = (k: keyof Omit<AiUsage, 'model'>) => data.usages.reduce((n, u) => n + u[k], 0);
+    const sum = (k: keyof Omit<AiUsage, 'model' | 'tried'>) => data.usages.reduce((n, u) => n + u[k], 0);
+    logTried(this.log, logId, data.usages);
     const snapshot = data.snapshot ?? { citations: [], lawCitations: [], consulted: [] };
     const json = (v: unknown) => v as Prisma.InputJsonValue;
     await this.prisma.aiQaLog.update({
@@ -277,8 +279,7 @@ export class AskService {
       }
       // AI 를 부르기 시작했으면 실패해도 비용이 났을 수 있다 — 예약을 그대로 두어 한도에 센다.
       // 부르기 전에 끝났으면(그사이 관리자가 껐을 때 등) 한도에서 돌려준다
-      const failure = String((e as Error)?.message ?? e).slice(0, 500);
-      await this.finish(slot.id, { aiCalled: guard.called(), usages, failure });
+      await this.finish(slot.id, { aiCalled: guard.called(), usages, failure: askFailureText(e) });
       throw e;
     }
   }

@@ -152,7 +152,8 @@ export function assertAskAllowed(state: AiQaState): void {
  * 외부로 보내기 직전마다 회사 상태를 다시 본다 — 예약 때 본 것만으로는 목차·본문을 읽고 AI 가 고르는 사이에
  * 관리자가 끈 것을 놓친다. 실패한 호출을 다시 보낼 때도 같은 확인을 거친다(`beforeRetry`, ask-retry.ts).
  * 고지의 "끈 뒤로는 질문과 조문을 외부로 보내지 않습니다"를 지키는 곳이다.
- * `called()` 는 AI 를 부르기 시작했는지 — 부르기 전에 막히거나 실패한 질문은 한도에서 돌려준다.
+ * `called()` 는 AI 를 부르기 시작했는지 — 부르기 전에 막히거나 실패한 질문은 한도에서 돌려준다. 제공사가 보낼 수 없는
+ * 상태(무료 제공사의 통합 키 없음·점검 중, `ready`)도 보내기 전에 끝난 것이라 세지 않는다(T-208 검토).
  */
 export function guardProvider(provider: AskProvider, currentState: () => Promise<AiQaState>) {
   let called = false;
@@ -160,14 +161,19 @@ export function guardProvider(provider: AskProvider, currentState: () => Promise
     assertAskAllowed(await currentState());
     called = true;
   };
+  const first = async () => {
+    assertAskAllowed(await currentState());
+    provider.ready?.();
+    called = true;
+  };
   const guarded: AskProvider = {
     name: provider.name,
     select: async (input) => {
-      await allowed();
+      await first();
       return provider.select(input, allowed);
     },
     answer: async (input, _beforeRetry, accept) => {
-      await allowed();
+      await first();
       return provider.answer(input, allowed, accept);
     },
   };

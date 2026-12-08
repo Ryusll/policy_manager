@@ -16,6 +16,11 @@ export interface AiUsage {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  /**
+   * 답을 받기까지(또는 실패하기까지) 넘어간 시도 — '단계 모델 까닭'(예: 'answer gemini-3.8-flash 형식 미달'). 무료 제공사만
+   * 채우고, 질문 기록 id 와 함께 로그에만 남긴다(T-207 ⑤ 실측 — 모델별 형식 미달을 센다). 질문 내용은 들지 않는다
+   */
+  tried?: string[];
 }
 
 /**
@@ -29,6 +34,8 @@ export type AnswerAcceptor = (raw: unknown) => boolean | 'last-resort';
  */
 export interface AskProvider {
   readonly name: AskProviderKind;
+  /** 보내기 전에 지금 보낼 수 있는지 본다(키 없음·점검 중이면 던진다). 없으면 늘 보낼 수 있다고 본다 — 가드가 첫 전송 전에 부른다 */
+  ready?(): void;
   /** 목차에서 본문을 읽어야 할 조의 키를 고른다(관련도 순) */
   select(input: { toc: string; question: string }, beforeRetry?: () => Promise<void>): Promise<{ keys: string[]; usage: AiUsage }>;
   /** 참조 번호가 붙은 본문만 근거로 정해진 칸(`REPORT_SCHEMA`)을 채운다. 반환 JSON 은 `checkReport` 가 거른다 */

@@ -30,7 +30,9 @@ printf '%s\n%s\n' "$GOOGLE" "$GROQ" | ssh -i "$KEY" -o BatchMode=yes -o ConnectT
    bash scripts/oracle/compose.sh up -d --wait --wait-timeout 300 freellmapi
    bash scripts/oracle/compose.sh up -d --wait --wait-timeout 300 --force-recreate api web
    echo "[3/3] 결과"
-   bash scripts/oracle/compose.sh logs --no-color freellmapi 2>&1 | grep -E "freellm-init|applied FREEAPI_CONFIG_JSON" | tail -3
+   # 줄이 없어도 멈추지 않는다(set -e) — 아래 제공사·고지 판까지 보여야 무엇이 빠졌는지 안다
+   bash scripts/oracle/compose.sh logs --no-color freellmapi 2>&1 | grep -E "freellm-init|applied FREEAPI_CONFIG_JSON" | tail -3 \
+     || echo "freellm-init 줄이 없습니다 — 런북 7-9-1 8번으로 freellmapi 로그를 봅니다"
    bash scripts/oracle/compose.sh exec -T api node -e "const k=require(\"./dist/ask/ask-provider-kind\");const n=require(\"./dist/ask/ask-notice\");console.log(\"api 제공사:\",k.askProviderKind(),\"· 고지 판:\",n.currentNoticeVersion())"
    bash scripts/oracle/compose.sh ps freellmapi api web'
 echo "끝 — 런북 7-9-1 의 4번(시험 회사에서 고지 확인·질문)을 이어서 하세요"

@@ -1,6 +1,6 @@
 import type { PrismaService } from '../common/prisma/prisma.service';
 import type { AiUsage, AskProvider } from './ask-provider';
-import { checkReport, joKeyOf, reportAcceptor, type CheckedReport, type ReportContext } from './ask-report';
+import { checkReport, joKeyOf, lawNameKey, reportAcceptor, type CheckedReport, type ReportContext } from './ask-report';
 import { lawContextFor, type LawRef } from './ask-law-context';
 import { basisSentence, joKey, rowLabel, type AskRow, type JoGroup, type RefRow } from './ask-text';
 
@@ -36,6 +36,28 @@ export interface AnswerStep {
   lawCitations: AskLawCitation[];
 }
 
+/**
+ * 준 법령 이름 → 그 법령에서 준 조 표기 — 답 글의 '법령 이름 + 조 번호'를 이름까지 맞추는 데 쓴다(SEARCH-4). 법제처 약칭
+ * (`shortTitles`: 법령 이름 → 약칭)도 같은 법령의 이름으로 넣는다 — '중대재해처벌법 제4조'의 준 번호를 지우지 않게. 약칭이 없는
+ * 시행령·시행규칙은 모법의 약칭에 붙여 본다('중대재해처벌법 시행령', T-209 검토)
+ */
+export function lawNamesOf(refs: { lawName: string; label: string }[], shortTitles: ReadonlyMap<string, string> = new Map()): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const add = (name: string, jo: string) => {
+    const key = lawNameKey(name);
+    if (key) out.set(key, (out.get(key) ?? new Set<string>()).add(jo));
+  };
+  for (const r of refs) {
+    const jo = joKeyOf(r.label);
+    if (!jo) continue;
+    add(r.lawName, jo);
+    const decree = /^(.*?)\s*(시행령|시행규칙)$/.exec(r.lawName);
+    const short = shortTitles.get(r.lawName) ?? (decree && shortTitles.has(decree[1]) ? `${shortTitles.get(decree[1])}${decree[2]}` : '');
+    if (short) add(short, jo);
+  }
+  return out;
+}
+
 export async function answerStep(
   prisma: PrismaService,
   provider: AskProvider,
@@ -51,6 +73,8 @@ export async function answerStep(
     refs: new Set(ctx.refs.map((r) => r.ref)),
     lawRefs: new Set(law.refs.map((r) => r.ref)),
     lawJo: new Set(law.refs.map((r) => joKeyOf(r.label)).filter((k): k is string => !!k)),
+    lawNames: lawNamesOf(law.refs, law.shortTitles),
+    companyNames: new Set(ctx.refs.map((r) => r.row.policyTitle)),
     basisFrom: (refs) => basisSentence(refs.map((ref) => refRow.get(ref)).filter((r): r is AskRow => !!r)),
   };
   const context = law.text ? `${ctx.text}\n${law.text}` : ctx.text;

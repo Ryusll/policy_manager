@@ -12,6 +12,7 @@ import {
   decideIncomingQuestion,
   incomingQuestion,
   normalizeQuestion,
+  turnsAfterAnswer,
 } from '../apps/web/src/lib/askQuestion';
 
 describe('질문 길이 규칙 — 서버 AskDto 와 같다 (T-217)', () => {
@@ -88,5 +89,19 @@ describe('넘겨받은 질문은 한 번만 처리한다 (T-217)', () => {
     const action = decideIncomingQuestion({ ...base, text: '가'.repeat(ASK_MAX_CHARS + 1) });
     expect(action.kind).toBe('fill');
     expect(action.kind === 'fill' && action.question.length).toBe(ASK_MAX_CHARS);
+  });
+});
+
+describe('질문 화면의 답 목록 (T-207)', () => {
+  it('새 답을 앞에 더하고 열 개만 남기며, 턴은 기록 id 로 구분한다 — 찬 뒤에도 남은 답의 id 는 그대로다 (T-207)', () => {
+    let turns: { id: string; question: string }[] = [];
+    for (let i = 1; i <= 10; i++) turns = turnsAfterAnswer(turns, { id: `rec-${i}`, question: `질문 ${i}` });
+    const before = new Map(turns.map((t) => [t.question, t.id]));
+    turns = turnsAfterAnswer(turns, { id: 'rec-11', question: '질문 11' });
+    expect(turns.map((t) => t.id)).toEqual(['rec-11', 'rec-10', 'rec-9', 'rec-8', 'rec-7', 'rec-6', 'rec-5', 'rec-4', 'rec-3', 'rec-2']);
+    // 남은 답마다 key(기록 id)가 전과 같다 — 자리 번호였다면 모두 한 칸씩 밀려 다른 답의 펼침 상태를 받는다
+    for (const t of turns.slice(1)) expect(t.id).toBe(before.get(t.question));
+    // 같은 기록이 다시 오면 겹치지 않는다(같은 key 둘이 생기지 않게)
+    expect(turnsAfterAnswer(turns, { id: 'rec-5', question: '질문 5' }).filter((t) => t.id === 'rec-5')).toHaveLength(1);
   });
 });
