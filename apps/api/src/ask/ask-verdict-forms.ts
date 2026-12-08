@@ -1,8 +1,8 @@
 import type { Verdict } from './ask-text';
 import { greenOf } from './ask-verdict-green';
 import {
-  ACTION, ADVICE, ALLOW, ALLOW_LAW, ALLOW_UNFAV, ALLOW_VIOL, C_DENY, DEFECT, deniedIn, DIFF, DONE_ACTION, DONE_ALLOW, FIXED_ALLOW, FOUND_DENY, GREEN, KEEP_DENY, LAW_NOUN,
-  M_DENY, MOSTLY, N_DENY, NEED_ACTION, NEG_DENY, NONE, NOT, NOT_DO, OK_DENY, P_DENY, PART, PARTIAL, R_DENY, RED, SEEM, UNDONE_DENY, VIOL, Z_DENY,
+  ACTION, ADVICE, ALLOW, ALLOW_LAW, ALLOW_UNFAV, ALLOW_VIOL, C_DENY, DEFECT, deniedIn, DIFF, DONE_ACTION, DONE_ALLOW, FIXED_ALLOW, FOUND_DENY, FOUND_MORE, FOUND_NOUN, GREEN,
+  KEEP_DENY, LAW_NOUN, M_DENY, MOSTLY, N_DENY, NEED_ACTION, NEG_DENY, NONE, NOT, NOT_DO, OK_DENY, P_DENY, PART, PARTIAL, R_DENY, RED, SEEM, UNDONE_DENY, VIOL, Z_DENY,
 } from './ask-verdict-words';
 
 /**
@@ -26,6 +26,10 @@ export interface Clause {
   undone?: boolean;
   /** 여섯 값·영어 표기 그대로 쓴 마디 — 칸 맨 앞이면 모델이 고른 값이다('보완 필요(일부 누락)') */
   exact?: boolean;
+  /** R 가운데 권고 말 없이 끝난 '…도록 개정' — 긍정과 함께면 이미 고쳤다는 설명일 수 있어 짐작하지 않는다 */
+  bare?: boolean;
+  /** W 가운데 '관련 규정 있음' — 단서('다만'·'…하나') 뒤에 오면 무엇이 예외인지 빠진 칸이다 */
+  rule?: boolean;
 }
 
 /**
@@ -52,7 +56,7 @@ const GAP =
 /** 위반이 없다는 말 — 위반한 쪽이 회사·규정일 때만 받는다(ALLOW_VIOL) */
 const IS_OK = form(
   [
-    `(?:법령\\s*)?${VIOL_LIST}(?:된|한|하는|되는|의)?\\s*(?:(?:사항|사실|소지|요소|내용|점|부분|건|사례|혐의|정황|우려|여지|가능성|조항|규정|것|문제)\\s*)?` +
+    `(?:법령\\s*)?${VIOL_LIST}(?:된|한|하는|되는|의)?\\s*(?:(?:${FOUND_NOUN})\\s*)?` +
       `(?:(?:이|은|는|가|도)\\s*)?(?:(?:전혀|특별히|별다른|별도로)\\s*)?(?:${NONE}|${NOT})`,
     `(?:${VIOL})(?:하|되)?지\\s*${NOT_DO}`,
     `(?:${VIOL})\\s*안\\s*(?:됨|함)`,
@@ -83,7 +87,8 @@ const IS_OK_UNFAV = form(
 const IS_W = form(
   [
     `${DEFECT_LIST}${GAP}\\s*(?:(?:전혀|특별히|별다른)\\s*)?(?:${NONE}|아님|안\\s*됨|(?:되|하)지\\s*않음)`,
-    `(?:${GREEN})(?:하|되)지\\s*않(?:는|은)\\s*(?:사항|부분|조항|점|것)(?:이|은|는|가)?\\s*(?:없음|무)`,
+    // '준수하지 않은 사항 확인되지 않음'도 받는다(T-207 반례 재탐침)
+    `(?:${GREEN})(?:하|되)지\\s*않(?:는|은)\\s*(?:사항|부분|조항|점|것|내용|항목)(?:이|은|는|가)?\\s*${NONE}`,
     // 할 일이 없다는 말은 '필요'·'할'·'사항'까지 있어야 한다 — '명시 없음'·'반영 없음'·'확인 없음'·'반영된 사항 없음'은 하지 않았다는 말이다
     `(?:추가\\s*)?(?:${ACTION}|확인|검토)(?:이|을|를|가|은|는|도)?\\s*(?:불필요|불요|필요\\s*없음|필요하지\\s*않음|필요치\\s*않음|않아도\\s*됨|필요성\\s*없음)`,
     `(?:추가\\s*)?(?:${ACTION}|확인|검토)\\s*(?:(?:이|가)\\s*)?(?:필요한|필요|할|해야\\s*할|하여야\\s*할)\\s*(?:사항|부분|내용|점|것|조항|항목)(?:이|은|는|도)?\\s*${NONE}`,
@@ -128,8 +133,8 @@ const IS_C = form(
   C_DENY,
   6,
 );
-/** '확인되지 않음' — 위반·결함을 찾지 못했다는 말('위반 사항 확인되지 않음')은 확인 필요가 아니라 위반이 없다는 말이다 */
-const IS_C_FOUND = form(['확인되지\\s*않음'], new RegExp(`${C_DENY.source}|${FOUND_DENY.source}`), 6);
+/** '확인되지 않음' — 위반·결함을 찾지 못했다는 말('위반 사항 확인되지 않음'·'법령과 상이한 부분 확인되지 않음')은 확인 필요가 아니다 */
+const IS_C_FOUND = form(['확인되지\\s*않음'], new RegExp(`${C_DENY.source}|${FOUND_DENY.source}|${FOUND_MORE.source}`), 6);
 const IS_N = form(
   [
     `해당\\s*(?:사항\\s*)?(?:없음|없다|없습니다|무|아님|아닙니다|안\\s*됨|(?:하|되)지\\s*않음|(?:하|되)지\\s*않습니다|없는\\s*것으로\\s*${SEEM})|미해당|비해당`,
@@ -165,9 +170,19 @@ const IS_R_UNDONE = form(
 const IS_R_KEEP = form([`(?:${GREEN})(?:\\s*(?:이|을|를|가))?\\s*(?:필요|필요함|요망|요함|권고|권고함|권장|권장함|바람|해야\\s*함)`], KEEP_DENY);
 /**
  * '…하도록 개정 권고'·'…하게 수정 요망'·'위반되지 않도록 보완' — 앞말이 무엇이든 고치라는 말. '…게' 뒤에는 권고의 말까지 있어야
- * 한다('법령에 맞게 개정'은 고쳤다는 말일 수 있다)
+ * 한다('법령에 맞게 개정'은 고쳤다는 말일 수 있다). 권고 말 없이 끝난 '…도록 개정'은 끝난 일을 말하는 앞말('이미'·'2023년'·
+ * '작년'·'최근')이 붙으면 고치라는 말이 아니고, 긍정과 함께면 짐작하지 않는다(`bare`, T-207 반례 재탐침)
  */
-const R_SO = new RegExp(`^.+(?:도록\\s+(?:${ACTION})(?:${PART}\\s*${ADVICE})?|게\\s+(?:${ACTION})${PART}\\s*${ADVICE})$`);
+const R_SO_ADVICE = new RegExp(`^.+(?:도록|게)\\s+(?:${ACTION})${PART}\\s*${ADVICE}$`);
+const R_SO_BARE = new RegExp(`^(.+)도록\\s+(?:${ACTION})$`);
+const DONE_PRE = /이미|벌써|완료|지난해|작년|전년|최근|즉시|\d{2,4}\s*년/;
+function soOf(c: string): { bare: boolean } | null {
+  if (R_SO_ADVICE.test(c)) return { bare: false };
+  const m = R_SO_BARE.exec(c);
+  return m && !DONE_PRE.test(m[1]) ? { bare: true } : null;
+}
+/** '보완 필요'를 띄어쓰기·어미만 바꿔 쓴 마디('보완필요'·'보완 필요함'·'보완이 필요함') — 모델이 고른 값으로 본다 */
+const R_EXACT = /^보완\s*(?:이\s*)?필요(?:함|합니다|하다)?$/;
 /** 일부 — '일부'·'부분적으로' 뒤에 띄어 쓴 마디나 긍정 낱말('부분부합')이 와야 한다('부분휴업'·'일부도 부합하지 않음'은 일부가 아니다) */
 const P_RE = new RegExp(`^((?:[가-힣0-9·ㆍ]+\\s+){0,3}?)(?:${PARTIAL})(?:\\s+|(?=${GREEN}))(.+)$`);
 const Z_RE = /^(?:([가-힣·ㆍ\s]+?(?:법|법률|령|규칙|규정))\s*)?제\d+조(?:의\d+)?(?:\s*제\d+항)?(?:\s*제\d+호)?$/;
@@ -205,6 +220,7 @@ function partialOf(c: string): Clause | null {
 export function classifyClause(c: string): Clause | null {
   const exact = EXACT[c] ?? EXACT[c.toLowerCase()];
   if (exact) return { ...exact, exact: true };
+  if (R_EXACT.test(c)) return { kind: 'R', exact: true };
   const z = Z_RE.exec(c);
   if (z && !(z[1] && Z_DENY.test(` ${z[1]} `))) return { kind: 'Z' };
   const found: Clause[] = [];
@@ -214,11 +230,15 @@ export function classifyClause(c: string): Clause | null {
   if (p) found.push(p);
   const neg = IS_R_NEG(c);
   const undone = IS_R_UNDONE(c);
-  if (neg || undone || IS_R(c) || IS_R_KEEP(c) || R_SO.test(c)) found.push({ kind: 'R', ...(neg ? { neg } : {}), ...(undone ? { undone } : {}) });
+  const r = neg || undone || IS_R(c) || IS_R_KEEP(c);
+  const so = soOf(c);
+  if (r || so) found.push({ kind: 'R', ...(neg ? { neg } : {}), ...(undone ? { undone } : {}), ...(!r && so?.bare ? { bare: true } : {}) });
   if (IS_C(c) || IS_C_FOUND(c)) found.push({ kind: 'C' });
   if (IS_N(c)) found.push({ kind: 'N' });
   if (IS_OK(c) || IS_OK_AGAINST(c) || IS_OK_UNFAV(c)) found.push({ kind: 'OK' });
-  if (IS_W(c) || IS_W_DONE(c) || IS_W_FIXED(c) || IS_W_RULE(c)) found.push({ kind: 'W' });
+  // '기준 이상 아님'·'60세 이상 아님'의 '이상'은 결함 낱말('이상 없음')이 아니라 '그보다 많음'이다
+  if ((IS_W(c) && !/(?:기준|\d)\s*이상/.test(c)) || IS_W_DONE(c) || IS_W_FIXED(c)) found.push({ kind: 'W' });
+  else if (IS_W_RULE(c)) found.push({ kind: 'W', rule: true });
   if (IS_M(c)) found.push({ kind: 'M' });
   return found.length === 1 ? found[0] : null;
 }
