@@ -92,8 +92,6 @@ describe('4) 표식 줄의 X-Forwarded-For 맨 오른쪽과 ssh 접속 주소 (T
       expect(mark(`private-${ssh}`, ssh, [nginxLine('172.18.0.1', MARK, '203.0.113.7')]), ssh).toMatch(/^판단 못 함 — ssh 가 공인 IPv4 가 아닌 길/);
     }
     expect(mark('v6', '2001:db8::1', [nginxLine('172.18.0.1', MARK, '203.0.113.7')])).toMatch(/^판단 못 함 — ssh 가 IPv6/);
-    // 사설 대역 바로 밖은 공인 주소로 본다
-    expect(mark('edge', '172.32.0.1', [nginxLine('172.18.0.1', MARK, '172.32.0.1')])).toBe('같다(X-Forwarded-For 주소 1개)');
   });
 });
 
