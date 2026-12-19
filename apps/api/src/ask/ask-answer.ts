@@ -43,17 +43,22 @@ export interface AnswerStep {
  */
 export function lawNamesOf(refs: { lawName: string; label: string }[], shortTitles: ReadonlyMap<string, string> = new Map()): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
-  const add = (name: string, jo: string) => {
-    const key = lawNameKey(name);
-    if (key) out.set(key, (out.get(key) ?? new Set<string>()).add(jo));
-  };
   for (const r of refs) {
     const jo = joKeyOf(r.label);
     if (!jo) continue;
-    add(r.lawName, jo);
     const decree = /^(.*?)\s*(시행령|시행규칙)$/.exec(r.lawName);
     const short = shortTitles.get(r.lawName) ?? (decree && shortTitles.has(decree[1]) ? `${shortTitles.get(decree[1])}${decree[2]}` : '');
-    if (short) add(short, jo);
+    // 이름과 약칭은 한 법령이라 같은 묶음을 나눠 쓴다 — 같은 법인지를 묶음으로 견준다(괄호 안 약칭, S11 최종 검토 2차)
+    const keys = [lawNameKey(r.lawName), short ? lawNameKey(short) : ''].filter(Boolean);
+    // 두 키가 이미 다른 묶음을 가리키면 하나로 합친다 — 앞 묶음을 덮어써 준 번호를 잃지 않게(4차 재검토)
+    const found = [...new Set(keys.map((k) => out.get(k)).filter((s): s is Set<string> => s !== undefined))];
+    const jos = found[0] ?? new Set<string>();
+    for (const s of found.slice(1)) {
+      for (const j of s) jos.add(j);
+      for (const [k, v] of out) if (v === s) out.set(k, jos);
+    }
+    jos.add(jo);
+    for (const k of keys) out.set(k, jos);
   }
   return out;
 }

@@ -2,7 +2,8 @@ import type { Verdict } from './ask-text';
 import { greenOf } from './ask-verdict-green';
 import {
   ACTION, ADVICE, ALLOW, ALLOW_LAW, ALLOW_UNFAV, ALLOW_VIOL, C_DENY, DEFECT, deniedIn, DIFF, DONE_ACTION, DONE_ALLOW, FIXED_ALLOW, FOUND_DENY, FOUND_MORE, FOUND_NOUN, GREEN,
-  KEEP_DENY, LAW_NOUN, M_DENY, MOSTLY, N_DENY, NEED_ACTION, NEG_DENY, NONE, NOT, NOT_DO, OK_DENY, P_DENY, PART, PARTIAL, R_DENY, RED, SEEM, UNDONE_DENY, VIOL, Z_DENY,
+  KEEP_DENY, LAW_NOUN, M_DENY, MOSTLY, N_DENY, NEED_ACTION, NEG_DENY, NONE, NOT, NOT_DO, OK_DENY, P_DENY, PART, PARTIAL, R_DENY, RED, SEEM, UNDONE_DENY,
+  UNDONE_LAW_DENY, VIOL, Z_DENY,
 } from './ask-verdict-words';
 
 /**
@@ -165,11 +166,13 @@ const IS_R_NEG = form(
   ],
   NEG_DENY,
 );
-/** 해야 하는 일을 하지 않았다는 말('반영되지 않음') */
-const IS_R_UNDONE = form(
-  [`(?:${NEED_ACTION})(?:되|하)지\\s*(?:않음|않았음|않은\\s*상태)|(?:${NEED_ACTION})\\s*안\\s*(?:됨|함)|(?:${NEED_ACTION})되어\\s*있지\\s*않음`],
-  UNDONE_DENY,
-);
+/** 해야 하는 일을 하지 않았다는 말('반영되지 않음') — 개정은 꾸밈말을 더 막는다(UNDONE_LAW_DENY) */
+const undoneOf = (verbs: string) =>
+  `(?:${verbs})(?:되|하)지\\s*(?:않음|않았음|않은\\s*상태)|(?:${verbs})\\s*안\\s*(?:됨|함)|(?:${verbs})되어\\s*있지\\s*않음`;
+const IS_R_UNDONE_ANY = form([undoneOf(NEED_ACTION)], UNDONE_DENY);
+const IS_R_UNDONE_LAW = form([undoneOf('개정')], UNDONE_LAW_DENY);
+const UNDONE_LAW_END = new RegExp(`(?:${undoneOf('개정')})$`);
+const IS_R_UNDONE = (c: string) => (UNDONE_LAW_END.test(c) ? IS_R_UNDONE_LAW(c) : IS_R_UNDONE_ANY(c));
 /** 지키라는 말('준수 필요') — 계속 지키라는 말('지속적 준수 필요')은 결함이 아니다 */
 const IS_R_KEEP = form([`(?:${GREEN})(?:\\s*(?:이|을|를|가))?\\s*(?:필요|필요함|요망|요함|권고|권고함|권장|권장함|바람|해야\\s*함)`], KEEP_DENY);
 /**
@@ -182,10 +185,13 @@ const R_SO_BARE = new RegExp(`^(.+)도록\\s+(?:${ACTION})$`);
 /**
  * 끝난 일을 말하는 앞말 — 때가 법령 개정을 꾸미면('2025년 개정 근로기준법에 맞도록'·'최근 개정된 법령에 맞도록'·'2024년 근로기준법
  * 개정에 맞도록') 고친 때가 아니다. 개정한 일을 잇는 말('최근 개정하여')은 끝난 일이다. '즉시'는 고치라는 말이다(S11 마지막 검토).
- * '2024년 개정으로'·'최근 개정을 통해'·'개정 시'·'개정에서'도 법령 개정을 꾸민다(S11 최종 검토)
+ * 법령 이름 없이 '2024년 개정으로'·'최근 개정을 통해'·'개정 시'·'개정에서'라고 쓰면 회사가 고친 일로도 읽혀 끝난 일로 본다(짐작하지
+ * 않는다, S11 최종 검토). 법령 이름이 붙으면('2024년 근로기준법 개정으로'·'최근 법 개정을 통해') 법령 개정이다.
+ * 다만 '법 개정 때'·'법 개정 시'·'법 개정에서'는 이름이 붙어도 짐작하지 않는다(S11 최종 검토 2차)
  */
+const DONE_ACT = '(?:개정|시행|공포|변경|신설|제정)(?!하|했|되(?!는)|됐|돼|함|됨';
 const DONE_PRE = new RegExp(
-  `이미|벌써|완료|(?:지난해|작년|전년|최근|\\d{2,4}\\s*년)(?!(?:도|에)?\\s*(?:${LAW_NOUN}\\s*)?(?:개정|시행|공포|변경|신설|제정)(?!하|했|되(?!는)|됐|돼|함|됨|을\\s*통|\\s*(?:시|때)(?:\\s|$)|에서|으로|로))`,
+  `이미|벌써|완료|(?:지난해|작년|전년|최근|\\d{2,4}\\s*년)(?!(?:도|에)?\\s*(?:${LAW_NOUN}\\s*${DONE_ACT}|\\s*(?:시|때)(?:\\s|$)|에서)|${DONE_ACT}|을\\s*통|\\s*(?:시|때)(?:\\s|$)|에서|으로|로)))`,
 );
 function soOf(c: string): { bare: boolean } | null {
   if (R_SO_ADVICE.test(c)) return { bare: false };

@@ -25,6 +25,8 @@ export function balanceBold(s: string): string {
 export function cleanInline(v: unknown, max: number, bold = true): string {
   if (typeof v !== 'string') return '';
   let s = v
+    // 짝 잃은 서로게이트는 걷는다 — jsonb 에 저장되지 않는다(S11 최종 검토 2차)
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
     .replace(/<\/?[A-Za-z!][^<>]{0,200}>/g, '')
     .replace(/[[(（]\s*[RL]\d+(?:\s*[,，·]\s*[RL]\d+)*\s*[\])）]/g, '')
     .replace(/__([^_\n]+)__/g, '**$1**')
@@ -35,10 +37,11 @@ export function cleanInline(v: unknown, max: number, bold = true): string {
     .replace(/ ([.,!?。，])/g, '$1')
     .trim();
   // 자른 자리에 걸린 번호 조각('근로기준법 제99'·'근로기준법 제')은 걷는다 — '조'가 잘려 조 번호 거르기가 알아보지 못한다(S11 마지막
-  // 검토). 가지 번호('제60조의2')와 '제'로 끝나는 낱말('문제 2')은 남기고, 짝 잃은 서로게이트는 걷는다 — jsonb 에 저장되지 않는다(S11 최종 검토)
+  // 검토). 가지 번호('제60조의2')와 '제'로 끝나는 낱말('문제 2')은 남기고, 짝 잃은 서로게이트는 걷는다 — jsonb 에 저장되지 않는다(S11 최종 검토).
+  // 붙여 쓴 '제60조제1'의 '제1'과 '제 '·'제 99 ' 뒤에서 잘린 조각도 걷는다 — '보호제'·'주 52 '는 그대로다(S11 최종 검토 2차)
   if (s.length > max) {
     const cut = s.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '');
-    s = `${cut.replace(/(?:(?<![가-힣])제\s*)?(?<![\d,.]|조\s*의\s*)\d(?:[\d,.]*\d)?$|(?<![가-힣])제$/, '').trimEnd()}…`;
+    s = `${cut.replace(/(?:(?<![가-힣])|(?<=\d\s*[조항호]))제\s*(?:\d(?:[\d,.]*\d)?)?\s*$|(?<![\d,.]|조\s*의\s*)\d(?:[\d,.]*\d)?$/, '').trimEnd()}…`;
   }
   s = balanceBold(s).replace(/\s{2,}/g, ' ');
   return bold ? s.trim() : s.replace(/\*\*/g, '').trim();
@@ -65,7 +68,7 @@ const PARTICLE_AFTER =
   '(?:에서는|에서도|에서의|에서와|에서처럼|에서|에는|에도|에의|에|으로서|으로써|으로는|으로도|으로의|으로부터|으로|로서의|로서|로써|로는|로도|로의|로부터|로|' +
   '을|를|은|는|이|가|과의|와의|과는|와는|과도|와도|과|와|의|도|부터|까지는|까지도|까지|및|처럼|보다는|보다|만으로는|만으로도|만으로|' +
   '이라는|이라고|이라|라는|라고|이란|이며|이고|이나|이므로|이지만|이면|이다|였다|이었다|다)(?![가-힣])';
-const BRANCH_NEXT = String.raw`[,${DOTS}](?!\s*\d)|[)）(（\]」』"'”’*:：;；]|\.(?!\d)|제|${PARTICLE_AFTER}`;
+const BRANCH_NEXT = String.raw`[,${DOTS}](?!\s*\d)|[)）(（\]」』"'”’*:：;；…]|\.(?!\d)|제|${PARTICLE_AFTER}`;
 export const BRANCH = String.raw`(?:의\d+(?!\d|\.\d|\s*(?:일|년|개월|시간|원|명|세|회|주|분|배|%|퍼센트|개|건|차|등급))|\s*의(?:\d+(?=$|\s(?!\s*${UNIT_BARE})|${BRANCH_NEXT})|\s+\d+(?=$|\s(?!\s*${UNIT})|${BRANCH_NEXT})))?`;
 /** 법령 칸의 조 표기 — 한 조 안의 범위('제60~62조')와 뒤에 붙은 '항'('제60조항')까지 */
 const JO_IN_TEXT = new RegExp(String.raw`(?:(?<!\s)\s+)?제\s*\d+\s*(?:(?:~|∼|～|-|–)\s*(?:제\s*)?\d+\s*)?조(?:항(?!목))?${BRANCH}(?:\s*제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호)?`, 'g');
@@ -85,10 +88,11 @@ export function joKeysOf(s: string): string[] {
   return key ? [key] : [];
 }
 
-const UNIT_LIKE_AFTER = new RegExp(`^\\s+${UNIT_LIKE}`);
+const UNIT_LIKE_AFTER = new RegExp(`^(?:\\s+${UNIT_LIKE}|\\s*…)`);
 /**
  * 두 가지로 읽히는 조 번호의 다른 읽기 — 띄어 쓴 '제50조의 1 주의'는 '제50조'(1주의)로도, 단위로 읽은 '제76조'와 뒤의 '의 2 명의'는
- * '제76조의2'로도 읽힌다. 거르는 쪽은 어느 읽기든 준 번호면 남긴다(S11 최종 검토). `after` 는 번호 바로 뒤의 글이다
+ * '제76조의2'로도 읽힌다. 거르는 쪽은 어느 읽기든 준 번호면 남긴다(S11 최종 검토). 자른 끝('제60조의 2…')은 뒤를 알 수 없어 두 읽기를
+ * 다 본다(S11 최종 검토 2차). `after` 는 번호 바로 뒤의 글이다
  */
 export function otherJoKey(item: string, after: string): string | null {
   const spaced = /^((?:제\s*)?\d+\s*조)\s*의\s+\d+$/.exec(item);

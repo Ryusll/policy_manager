@@ -145,7 +145,7 @@ describe('지난 질문 다시 보기 화면 (T-218)', () => {
 
   it('지난 질문을 바꾸면 새로 그린다 — 앞 질문에서 펼친 목록이 이미 받은 다음 질문으로 옮겨 붙지 않게 (T-207)', () => {
     // 이미 받은 지난 질문은 불러오는 화면 없이 바로 그려져, key 가 없으면 같은 화면이 다음 질문을 그린다.
-    // DOM 시험 환경이 없어(T-235) 그리는 자리만 본다 — 펼침이 옮겨 붙지 않는 것은 Chrome 에서 확인했다
+    // DOM 시험 환경이 없어(T-234) 그리는 자리만 본다 — 펼침이 옮겨 붙지 않는 것은 Chrome 에서 확인했다
     const page = readFileSync(join(__dirname, '../apps/web/src/pages/AskPage.tsx'), 'utf8');
     // 속성 순서·줄바꿈과 상관없이 그리는 자리마다 key 를 본다
     const tags = page.split('<AskHistoryView').slice(1).map((rest) => rest.slice(0, rest.indexOf('/>')));

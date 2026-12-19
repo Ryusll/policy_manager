@@ -1,4 +1,7 @@
+import { abbreviates, decreeLaw, genericLaw, LAST_WORD, lawNameKey, NOT_LAW_NAME, parenOwns, QUOTE_CLOSE } from './ask-law-name';
 import { BRANCH, balanceBold, DOTS, joKeysOf, otherJoKey } from './ask-report-clean';
+
+export { lawNameKey } from './ask-law-name';
 
 /**
  * T-207·T-209 글 칸의 '법령 이름 + 조 번호' 거르기(SEARCH-4) — 직답·표의 영역·현재 상태·권고·종합 의견·근거 요약과 법령 칸에서
@@ -23,8 +26,6 @@ const ITEM_ALL = new RegExp(ITEM, 'g');
 const JOIN = String.raw`(?:\*\*)?\s*(?:[,，](?:\s*(?:및\s*/\s*또는|및|또는|혹은|그리고))?|및\s*/\s*또는|및|또는|혹은|그리고|[${DOTS}]|[/／;；]|부터|내지|~|∼|～|에서)\s*(?:\*\*)?`;
 /** 범위 — 나열 사이의 '부터'·'내지'·'~'와 한 조 안의 범위. 범위는 한 덩어리로 판정한다 */
 const RANGE = /부터|내지|~|∼|～|에서|-|–/;
-/** 법령 이름 뒤 닫는 낫표·따옴표·홑화살괄호('<근로기준법>'·'〈근로기준법〉') */
-const QUOTE_CLOSE = `」』"'”’>〉》`;
 
 /**
  * 법령 이름(법·법률·법령·시행령·시행규칙으로 끝남) 뒤의 조 번호 — 「」·『』·따옴표·굵게로 감싼 이름, 이름 뒤 '상'·'의'(굵게 안팎),
@@ -41,63 +42,10 @@ const LAW_JO_IN_TEXT = new RegExp(
 type JoMatch = Record<'name' | 'quote' | 'sp' | 'list' | 'tail' | 'pc' | 'tail2', string> &
   Partial<Record<'nameBold' | 'particle' | 'nameBold2' | 'po' | 'open' | 'until' | 'close', string>>;
 
-/**
- * '법'으로 끝나도 법령 이름이 아닌 낱말 — '평가방법 제4조'는 회사 문서의 조다. '중대재해법'·'근기법'·'고령자고용법' 같은 약칭은
- * 빼고, '위법'·'불법' 같은 낱말은 넣는다('위법 소지가 있고 시행령 제30조'의 시행령을 '위법 시행령'으로 보지 않게, T-209 마지막 검토)
- */
-const NOT_LAW_NAME = /(?:방법|(?<!근)기법|요법|(?<!고)용법|수법|문법|어법|화법|(?<!재)해법|비법|편법|작법)$|^(?:위법|불법|적법|합법|탈법)$/;
 /** 회사 문서의 시행규칙('여비규정시행규칙 제5조') — 띄어 쓰지 않은 꼴. 띄어 쓴 꼴은 앞 낱말로 본다 */
 const COMPANY_RULES = /(?:규정|규칙|지침|세칙|내규|요령|기준)(?:시행령|시행규칙)$/;
 /** 따로 쓴 '시행령'·'시행규칙' 앞의 법 — '근로기준법 시행령'·'근로기준법 및 시행령'·'근로기준법과 같은 법 시행령'·'근로기준법 시행령 및 시행규칙' */
 const DECREE_OF = new RegExp(String.raw`(?:법|법률|시행령)[${QUOTE_CLOSE}]?(?:\*\*)?\s*(?:(?:및|과|와|,|，|[${DOTS}])\s*)?(?:(?:같은|동|이)\s*법\s*)?$`);
-/** 이름을 모르는 '법' — '동법'·'본법'·붙여 쓴 '같은법'·'모법'·'상위법'·'관련법'. 띄어 쓴 '법'·'법률'·'법령'은 앞 낱말로 가른다(`genericLaw`) */
-const GENERIC_LAW = /^(?:동|본|같은|해당|당해|이|그|상기|모|상위|하위|관련|관계)(?:법|법률|법령)$/;
-const BARE_LAW = /^(?:법|법률|법령)$/;
-/** 앞 법령을 가리키는 말 — '같은 법'·'이 법'·'해당 법률'·'관련 법령'·'위의 법률'·'앞서 언급한 법률' */
-const POINTING = new Set(['같은', '이', '그', '해당', '당해', '위', '위의', '상기', '상기한', '앞의', '언급한', '동', '본', '관련', '관계', '상위', '하위']);
-const PREV_WORD = new RegExp(`([가-힣A-Za-z]+)[${QUOTE_CLOSE}*\\s]*$`);
-/**
- * 이름을 모르는 법인가 — '동법'·'본법', 가리키는 말 뒤나 맨 앞의 '법'·'법률'. 띄어 쓴 긴 이름('파견근로자 보호 등에 관한 법률')은
- * 앞 글까지 이름으로 맞춘다(번호만 보면 다른 법의 같은 번호가 남는다, T-209 검토)
- */
-function genericLaw(name: string, before: string): boolean {
-  if (GENERIC_LAW.test(name)) return true;
-  if (!BARE_LAW.test(name)) return false;
-  const prev = PREV_WORD.exec(before)?.[1];
-  // 띄어 쓴 긴 이름은 거의 '…에 관한 법률'이다 — 따로 쓴 '법'은 앞 낱말이 '관한'이 아니면 앞 법령을 가리킨다('이 경우 법 제17조')
-  if (name === '법') return !prev || !/관한$/.test(prev);
-  return !prev || POINTING.has(prev);
-}
-/**
- * 따로 쓴 시행령의 법 — 앞 글에서 마지막 법령 이름까지('근로기준법 제60조와 같은 법 시행령'의 근로기준법). '동법'·'본법'은 이름이
- * 아니라 그 앞 법령을 가리킨다('근로기준법 제60조 및 동법 시행령'). 없으면 ''
- */
-function decreeLaw(before: string): string {
-  let end = 0;
-  for (const m of before.matchAll(new RegExp(`[가-힣A-Za-z${DOTS}]+(?:법률|법)(?![가-힣A-Za-z])`, 'g'))) {
-    if (!NOT_LAW_NAME.test(m[0]) && !GENERIC_LAW.test(m[0])) end = (m.index ?? 0) + m[0].length;
-  }
-  return before.slice(0, end);
-}
-/**
- * 견줄 이름 — 띄어쓰기·낫표·따옴표·굵게·가운뎃점을 빼고 끝의 '법률'을 '법'으로 맞춘다('남녀고용평등과 일∙가정 …'·'일가정'·
- * '…에 관한 법'도 같은 법령, T-209 마지막 검토)
- */
-export const lawNameKey = (s: string) => s.replace(new RegExp(`[\\s「『<〈《${QUOTE_CLOSE}*${DOTS}]`, 'g'), '').replace(/법률$/, '법');
-
-/**
- * 줄임말이 준 법령 이름의 줄임인가 — 첫 글자와 끝 글자('법률'은 '법')가 같고 글자가 차례대로 들어 있다('근기법'·'중처법'·
- * '개인정보법'). 법제처 약칭이 아닌 줄임말 뒤의 준 조 번호를 지우지 않게(T-209 마지막 검토). 두 글자 이름('민법'·'상법'·'형법')은
- * 그 자체가 법령 이름이라 줄임말로 보지 않는다
- */
-function abbreviates(token: string, name: string): boolean {
-  const full = name.replace(/법률$/, '법');
-  if (token.length < 3 || token.length >= full.length || token[0] !== full[0] || token.at(-1) !== full.at(-1)) return false;
-  let i = 0;
-  for (const ch of full) if (ch === token[i]) i += 1;
-  return i === token.length;
-}
-
 /** 받침 — 지운 조 번호 뒤 조사를 법령 이름에 맞춘다('근로기준법 제60조를' → '근로기준법을'). 1 받침, 2 ㄹ 받침, 0 없음 */
 function finalOf(name: string): 0 | 1 | 2 {
   const c = name.charCodeAt(name.length - 1) - 0xac00;
@@ -161,13 +109,21 @@ const TITLE_NEXT = /^[(（][^()（）\n]{1,40}[)）]/;
 /**
  * 지운 번호의 조 제목으로 볼 괄호('제99조(벌칙)'·'제99조 (벌칙)') — 법령 조 번호·참고가 든 괄호('(근로자퇴직급여 보장법 제8조 참고)'·
  * '(및 같은 법 시행령 제30조)')는 덧붙인 말이다(S11 마지막 검토). 숫자·'법'·'령' 글자만으로는 막지 않는다 — '(3개월 이내의 탄력적
- * 근로시간제)'·'(법령 요지 등의 게시)'·'(최저 연령과 취직인허증)'은 제목이다(S11 최종 검토)
+ * 근로시간제)'·'(법령 요지 등의 게시)'·'(최저 연령과 취직인허증)'은 제목이다(S11 최종 검토). 법령 이름을 낫표·따옴표·굵게로 감싸거나
+ * '상'·'의'를 붙인 꼴('(「근로자퇴직급여 보장법」 제8조)'), 시행령을 줄인 '(영 제30조)', 단서('(단, 5인 미만 사업장은 제외)')·날짜('(2025. 1. 1.
+ * 시행)'·'(2025년 1월 1일 시행)')·줄임말 정의('(이하 "법"이라 한다)'·'(이하 같다)')도 덧붙인 말이다 — 남긴 번호에도 걸리는 말이다(S11 최종 검토 2차)
  */
-const TITLE = /^[(（](?![^()（）\n]*(?:(?:법|법률|령|규칙)\s*(?:제\s*)?\d+\s*조|참고|참조))[^()（）\n]{1,40}[)）]/;
+const NAMED_JO = String.raw`(?:법|법률|령|규칙)[」』"'”’》〉>*]*\s*(?:상|의)?\s*(?:제\s*)?\d+\s*조`;
+const LAW_JO_IN_PAREN = String.raw`(?:${NAMED_JO}|(?<![가-힣])영\s*(?:제\s*)?\d+\s*조)`;
+const ASIDE = String.raw`참고|참조|\d{4}\s*(?:\.\s*\d{1,2}\s*\.|년)|이하\s*(?:["“「'‘]|같다|[^()（）\n]*?라\s*(?:한다|함))`;
+/** 안 어디든 '영 제N조'가 든 괄호를 닫는 괄호(같은 줄)까지 — LAW_JO_IN_PAREN 이 '영'을 법령 번호로 봐 TITLE 이 거짓이니 근거를 따로 본다(7차 재검토) */
+const DECREE_PAREN = /^[(（](?=[^()（）\n]*?(?<![가-힣])영\s*(?:제\s*)?\d)[^()（）\n]*/;
+/** 괄호 안에서 본문 거르기가 맡는 번호 — 본문과 같은 정규식이라 맡는 범위가 늘 같다('와' 뒤·'법 상' 뒤 번호는 맡지 않는다, 9차 재검토) */
+const BODY_JO = new RegExp(LAW_JO_IN_TEXT.source, 'g');
+const TITLE = new RegExp(String.raw`^[(（](?!\s*(?:단(?:\s*,|\s)|다만)|[^()（）\n]*(?:${LAW_JO_IN_PAREN}|${ASIDE}))[^()（）\n]{1,40}[)）]`);
 const DROP_TITLE_RE = new RegExp(`${DROP_TITLE}([${MARKS}]?)[(（][^()（）\\n]{1,40}[)）]`, 'g');
 /** 법령 이름에 붙여 쓴 때의 말('현행근로기준법'·'개정근로기준법') */
 const NAME_PREFIX = /^(?:현행|개정)$/;
-const LAST_WORD = /[가-힣A-Za-z]+$/;
 /** 걷고 남은 괄호 머리의 이음('(및 시행령 제30조)'·'(, 제61조)')과 괄호 끝의 이음 */
 const OPEN_JOIN = new RegExp(`${OPEN_KEPT}\\s*(?:[,，${DOTS}]\\s*|(?:및|또는|혹은|그리고)\\s+)?`, 'g');
 const CLOSE_JOIN = new RegExp(`(?<!\\s)\\s*[,，${DOTS}]\\s*([)）])`, 'g');
@@ -239,10 +195,34 @@ export function stripLawJoInText(
     if (kept.length === items.length) return m;
     if (kept.length) {
       // 지운 마지막 번호 바로 뒤의 조 제목 괄호는 그 번호의 것이다 — 남긴 번호에 붙이지 않는다('제60조 및 제99조(벌칙)', T-209 반례 재탐침).
-      // 덧붙인 말 괄호도 지운 번호로 시작하면('(제99조 단서 참고)') 그 번호의 것이다(S11 최종 검토)
+      // 덧붙인 말 괄호도 지운 번호를 다시 적었으면('(제99조 단서 참고)'·'(단, 제99조는 …)') 그 번호의 것이다(S11 최종 검토·2차)
       const left = m.replace(g.list, kept.join(', '));
-      const parenKey = joKeysOf(TITLE_NEXT.exec(next)?.[0] ?? '')[0];
-      const titled = !g.pc && !ok(last) && (TITLE.test(next) || (parenKey !== undefined && parenKey === joKeysOf(last)[0]));
+      const paren = TITLE_NEXT.exec(next)?.[0];
+      // 괄호 첫 번호 앞 이름이 바깥과 다른 준 법령인가 — 바깥 이름과 같은 규칙(이름 끝맞춤·줄임말)으로 맞춘다. 맞는 준 법령이 없거나
+      // 바깥이 이름 모르는 법이면(entries 가 비어 있다) 다르다고 하지 않는다(S11 최종 검토 2차)
+      const otherLaw = (b: string) => {
+        const n = b.trimEnd().replace(/(?<=[법령칙][」』"'”’>〉》*]*)(?:상|의)$/, '');
+        const k = lawNameKey(n);
+        const t = lawNameKey(LAST_WORD.exec(n.replace(/[」』"'”’>〉》*]+$/, ''))?.[0] ?? '');
+        const hit = entries.filter(([key]) => (k.endsWith(key) && key.length >= t.length) || abbreviates(t, key));
+        // 이름과 약칭은 같은 묶음을 나눠 쓴다(`lawNamesOf`) — 묶음으로 견준다
+        return hit.length > 0 && !hit.some(([, jos]) => pool.some(([, own]) => own === jos));
+      };
+      // '(영 제30조)'는 바깥 법령의 시행령에서 준 번호일 때만 덧붙인 말로 남긴다 — 본문 거르기가 '영'을 이름으로 보지 않아 남기면
+      // 근거 없는 번호가 보인다. 바깥이 이름 모르는 법이면 준 시행령 아무것에서나, 법령 이름을 모르면 준 번호에서 찾는다. 이름 붙은
+      // 번호('법 제61조'·'「근로기준법」 제61조, 제62조')는 본문 거르기가 보니 빼고, 나머지는 이음·가지 번호와 관계없이 모두 시행령 번호로 본다 — 하나라도
+      // 준 적이 없으면 괄호를 걷는다('(영 제30조 제1항과 제31조)'·'(관련: 영 제31조)', 4~7차 재검토)
+      const decreeJo = DECREE_PAREN.exec(next)?.[0] ?? '';
+      const djos = [...decreeJo.replace(BODY_JO, '').matchAll(/(?:제\s*)?\d+\s*조(?:\s*의\s*\d+)?/g)].flatMap(([x]) => joKeysOf(x));
+      // 바깥이 시행령·시행규칙이면 모법의 시행령이다('근로기준법 시행규칙 제5조(영 제30조)', 8차 재검토)
+      const decrees = pool.map(([key]) => `${key.replace(/시행(?:령|규칙)$/, '')}시행령`);
+      const decreeHas = (jo: string) =>
+        lawNames
+          ? [...lawNames].some(([key, jos]) => (decrees.length ? decrees.includes(key) : key.endsWith('시행령')) && jos.has(jo))
+          : lawJo.has(jo);
+      const ungrounded = !djos.every(decreeHas);
+      const titled =
+        !g.pc && !ok(last) && (TITLE.test(next) || ungrounded || (paren !== undefined && parenOwns(paren, joKeysOf(last)[0], otherLaw)));
       // 번호와 제목 사이 공백도 걷는다 — 정규식이 긴 공백을 자리마다 다시 읽지 않게 여기서 자른다
       return titled ? `${left.trimEnd()}${DROP_TITLE}${markOf(kept[kept.length - 1])}` : left;
     }
