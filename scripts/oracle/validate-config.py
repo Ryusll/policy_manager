@@ -34,7 +34,8 @@ def main():
     # 요청 횟수 제한은 사용자 IP 로 센다 — 앞단 단계 수가 경로(사용자 → 호스트 Caddy → web → api)와 맞아야 한다(T-188)
     if env.get("TRUST_PROXY") != "2":
         errors.append("TRUST_PROXY는 2여야 합니다(사용자 → 호스트 Caddy → web → api). "
-                      "앞단을 바꿨으면 런북 7-12 대로 다시 잰 뒤 이 검사와 함께 고치세요.")
+                      "앞단을 바꿨으면 런북 7-12 대로 다시 잰 뒤 이 검사와 함께 고치세요. "
+                      "위조가 먹혀 1 로 내린 상태면 런북 7-12 대로 두고, 이 검사를 지나려고 2 로 되돌리지 마세요.")
     for name, service in services.items():
         for port in service.get("ports", []):
             if name != "web" or port.get("host_ip") != "127.0.0.1":

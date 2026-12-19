@@ -76,6 +76,14 @@ class OracleConfigTest(unittest.TestCase):
         env['TRUST_PROXY'] = '2'
         self.assertEqual(self.validate(config).returncode, 0)
 
+    def test_trust_proxy_lowered_to_one_says_keep_it(self):
+        """T-188 위조가 먹혀 1 로 내린 동안에는 이 검사를 도는 deploy.sh·ai-free-setup.sh 가 멈춘다 — 2 로 되돌리지 말라고 알린다"""
+        config = self.config()
+        config['services']['api']['environment']['TRUST_PROXY'] = '1'
+        result = self.validate(config)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('2 로 되돌리지 마세요', result.stderr)
+
     def with_free_ai(self, extra):
         """T-208 무료 제공사 묶음을 켠 운영 env — 프로필 ai 로 freellmapi 컨테이너가 붙는다"""
         with open(self.env_file, 'a', encoding='utf-8') as f:
