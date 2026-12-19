@@ -48,7 +48,7 @@ function lawGoKr(rows: Item[], display = 100) {
   };
 }
 
-type Holds = { links?: number; candidates?: number; published?: number };
+type Holds = { links?: number; candidates?: number; published?: number; mentions?: number };
 function prisma(
   o: {
     storedMst: string;
@@ -68,6 +68,7 @@ function prisma(
   const lawUpdates: any[] = [];
   const holdsOf = (h: Holds = {}) => ({
     lawLink: { count: () => Promise.resolve(h.links ?? 0) },
+    lawMention: { count: () => Promise.resolve(h.mentions ?? 0) },
     amendmentCandidate: { count: () => Promise.resolve(h.candidates ?? 0) },
     articleVersion: { count: () => Promise.resolve(h.published ?? 0) },
   });
@@ -251,6 +252,34 @@ describe('먼저 공포된 판이 등록 때 시행 전이었던 법령 — 묻�
     await expect(applyRebaseline({ prisma: linked.p, lawGoKr: lg }, linked.out)).rejects.toThrow('연결 1건');
     expect(linked.writes).toEqual(['law.updateMany']);
   });
+
+  it('법령을 언급한 조문(law_mentions)이 있어도 다시 걸지 않는다 — 다시 걸면 그 회사가 같은 판의 확인 알림을 한 번 더 받는다 (T-240 검토 반영)', async () => {
+    const walked = { storedMst: '300900', baselineMst: '285279', changeVersions: 2, events: 38 };
+    const lg = lawGoKr(rows);
+    const held = await planRebaseline({ prisma: prisma({ ...walked, holds: { mentions: 3 } }).p, lawGoKr: lg }, 'law-1', { reset: true });
+    expect(held).toMatchObject({ kind: 'blocked', reason: expect.stringContaining('법령 언급 3건') });
+    const both = await planRebaseline({ prisma: prisma({ ...walked, holds: { links: 1, mentions: 2 } }).p, lawGoKr: lg }, 'law-1', { reset: true });
+    expect(both).toMatchObject({ kind: 'blocked', reason: expect.stringContaining('연결 1건·법령 언급 2건') });
+
+    const planOf = async (o: Record<string, unknown> = {}) => {
+      const made = prisma({ ...walked, ...o });
+      const out = await planRebaseline({ prisma: made.p, lawGoKr: lg }, 'law-1', { reset: true });
+      if (out.kind !== 'plan') throw new Error(`계획이 아니다: ${out.kind}`);
+      return { ...made, out };
+    };
+    // 계획 뒤에 언급이 생겼으면(그 사이 찾기가 돌았다) 아무것도 지우지 않는다
+    const after = await planOf({ holdsAfterClaim: { mentions: 1 } });
+    await expect(applyRebaseline({ prisma: after.p, lawGoKr: lg }, after.out)).rejects.toThrow('법령 언급 1건');
+    expect(after.writes).toEqual(['law.updateMany']);
+    // 다시 건 뒤(커밋 뒤)에 생긴 언급도 다시 세어 알린다
+    const late = await planOf();
+    late.p.lawMention.count = () => Promise.resolve(2);
+    await expect(applyRebaseline({ prisma: late.p, lawGoKr: lg }, late.out)).resolves.toMatchObject({ deletedEvents: 38, lateHolds: '법령 언급 2건' });
+
+    // 되돌리기(동기화가 아직 걷지 않은 법령)는 막지 않는다 — 앞서 간 알림이 없다. 계획에는 드러낸다
+    const fresh = await planRebaseline({ prisma: prisma({ storedMst: '285279', holds: { mentions: 4 } }).p, lawGoKr: lg }, 'law-1');
+    expect(fresh).toMatchObject({ kind: 'plan', reset: null, linked: '법령 언급 4건' });
+  });
 });
 
 describe('모든 법령 점검(--rebaseline all) — 묻힌 법령·확인 필요·계획 실패를 모두 센다 (T-150 기록 검증)', () => {
@@ -278,6 +307,7 @@ describe('모든 법령 점검(--rebaseline all) — 묻힌 법령·확인 필�
       lawChangeEvent: { count: (a: any) => Promise.resolve(laws[a.where.lawId]?.events ?? 0) },
       // 되돌릴 계획에는 걸린 연결을 함께 센다(linked)
       lawLink: { count: () => Promise.resolve(0) },
+      lawMention: { count: () => Promise.resolve(0) },
       amendmentCandidate: { count: () => Promise.resolve(0) },
       articleVersion: { count: () => Promise.resolve(0) },
     };

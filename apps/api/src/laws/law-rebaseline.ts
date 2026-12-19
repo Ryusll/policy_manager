@@ -18,9 +18,11 @@ import { revisionInfoFields } from './law-revision-info';
  * 연결(`LawLink`)이 그대로 이어진다.
  *
  * 판 기록이 기준판 하나뿐이고 이벤트가 0건일 때 되돌린다. 동기화가 그 뒤 판을 이미 반영했으면 되돌려 다시 걸을 때 같은 판이 두 번
- * 들어가므로 기본으로는 손대지 않고 알린다. **다시 걸기(`reset`)** 는 그 법령에 걸린 연결·개정 후보·후보로 발행한 조문 판이 하나도 없을
- * 때만 한다 — 그 법령의 변경 이벤트와 판 기록을 지우고 앞 판부터 다시 걷는다. 연결이 있으면 다시 걸을 때 이미 시행된 옛 개정까지 후보로
- * 쏟아지고, 후보가 있으면 그 원인(이벤트)이 사라진다(사람이 본다). DB 백업 뒤, 동기화 cron 을 멈추고(런북 7-5).
+ * 들어가므로 기본으로는 손대지 않고 알린다. **다시 걸기(`reset`)** 는 그 법령에 걸린 연결·법령 언급·개정 후보·후보로 발행한 조문 판이
+ * 하나도 없을 때만 한다 — 그 법령의 변경 이벤트와 판 기록을 지우고 앞 판부터 다시 걷는다. 연결이 있으면 다시 걸을 때 이미 시행된 옛
+ * 개정까지 후보로 쏟아지고, 후보가 있으면 그 원인(이벤트)이 사라진다(사람이 본다). 법령을 언급한 조문(`law_mentions`)이 있으면 그 회사가
+ * 이미 받은 판의 확인 알림(T-240)을 다시 걷는 동기화에서 한 번 더 받고, 앞서 간 알림은 지워진 이벤트를 가리키게 된다 — 연결과 같이 막는다.
+ * DB 백업 뒤, 동기화 cron 을 멈추고(런북 7-5).
  */
 
 type LawGoKr = Pick<LawGoKrService, 'searchVersions' | 'getLaw'>;
@@ -48,8 +50,9 @@ export type RebaselinePlan =
       /** 다시 걸기 — 지울 판 기록(기준판 밖)·이벤트 수. 동기화가 아직 걷지 않았으면 null */
       reset: { versions: number; events: number } | null;
       /**
-       * 되돌리기(`--apply`, 동기화가 아직 반영하지 않은 법령)에도 걸려 있는 연결 — 막지는 않는다(연결한 회사에 바른 방향의 후보가
-       * 생기는 것이 보정의 목적이다). 다만 등록 때 이미 시행 중이던 판의 개정까지 그 회사의 후보가 되니 계획에 드러낸다(T-150 기록 검증)
+       * 되돌리기(`--apply`, 동기화가 아직 반영하지 않은 법령)에도 걸려 있는 연결·법령 언급 — 막지는 않는다(연결한 회사에 바른 방향의
+       * 후보가 생기는 것이 보정의 목적이고, 이벤트가 없었으니 앞서 간 알림도 없다). 다만 등록 때 이미 시행 중이던 판의 개정까지 그 회사의
+       * 후보·확인 알림이 되니 계획에 드러낸다(T-150 기록 검증, T-240)
        */
       linked: string | null;
     };
@@ -57,15 +60,24 @@ export type RebaselinePlan =
 const MAX_PAGES = 10;
 const kstDate = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
 
-type HoldsDb = Pick<Prisma.TransactionClient, 'lawLink' | 'amendmentCandidate' | 'articleVersion'>;
-/** 다시 걸기를 막는 것 — 이 법령에 걸린 연결·개정 후보·후보로 발행한 조문 판. 없으면 null */
+type HoldsDb = Pick<Prisma.TransactionClient, 'lawLink' | 'lawMention' | 'amendmentCandidate' | 'articleVersion'>;
+/**
+ * 다시 걸기를 막는 것 — 이 법령에 걸린 연결·법령 언급·개정 후보·후보로 발행한 조문 판. 없으면 null.
+ * 언급은 회사를 가리지 않고 센다(연결과 같다) — 법령 쪽에서 본 시스템 점검이고 수만 돌려준다
+ */
 async function heldBy(db: HoldsDb, lawId: string): Promise<string | null> {
-  const [links, candidates, published] = await Promise.all([
+  const [links, mentions, candidates, published] = await Promise.all([
     db.lawLink.count({ where: { lawArticle: { lawId } } }),
+    db.lawMention.count({ where: { lawId } }),
     db.amendmentCandidate.count({ where: { changeEvent: { lawId } } }),
     db.articleVersion.count({ where: { changeEvent: { lawId } } }),
   ]);
-  const parts = [links && `연결 ${links}건`, candidates && `개정 후보 ${candidates}건`, published && `후보로 발행한 조문 판 ${published}개`].filter(Boolean);
+  const parts = [
+    links && `연결 ${links}건`,
+    mentions && `법령 언급 ${mentions}건`,
+    candidates && `개정 후보 ${candidates}건`,
+    published && `후보로 발행한 조문 판 ${published}개`,
+  ].filter(Boolean);
   return parts.length ? parts.join('·') : null;
 }
 
@@ -121,7 +133,7 @@ export async function planRebaseline(deps: RebaselineDeps, lawId: string, o: { r
     return {
       kind: 'blocked',
       ...head,
-      reason: `${walked} — 되돌려 다시 걸으면 같은 판이 두 번 들어가 손대지 않습니다. 이 법령에 걸린 연결·개정 후보가 없으면 --reset 으로 다시 걸 수 있습니다(런북 7-5).`,
+      reason: `${walked} — 되돌려 다시 걸으면 같은 판이 두 번 들어가 손대지 않습니다. 이 법령에 걸린 연결·법령 언급·개정 후보가 없으면 --reset 으로 다시 걸 수 있습니다(런북 7-5).`,
     };
   }
   const holds = await heldBy(deps.prisma, lawId);
@@ -148,7 +160,7 @@ export async function surveyRebaselines(deps: RebaselineDeps): Promise<{ items: 
 /**
  * 계획대로 기준을 앞 판으로 되돌린다. 계획 뒤에 판·이벤트가 바뀌었거나 법령 행이 다른 판을 가리키면 손대지 않는다.
  * 다시 걸기는 회사 화면의 연결 만들기를 잠그지 않는다 — FK 확인을 막는 FOR UPDATE 는 지우기 전 두 곳에만 둔다(행 잠금 규칙, T-131).
- * 그래서 커밋 뒤에 연결·후보를 다시 세어 그 틈에 생긴 것을 `lateHolds` 로 알린다 — 다음 동기화 전에 사람이 본다(T-150 마지막 검토)
+ * 그래서 커밋 뒤에 연결·언급·후보를 다시 세어 그 틈에 생긴 것을 `lateHolds` 로 알린다 — 다음 동기화 전에 사람이 본다(T-150 마지막 검토)
  */
 export async function applyRebaseline(
   deps: RebaselineDeps,
@@ -158,7 +170,7 @@ export async function applyRebaseline(
   const done = await rebaselineTx(deps, plan, receivedVia);
   if (!plan.reset) return { ...done, lateHolds: null };
   // 다시 세기가 실패해도 적용은 이미 커밋됐다 — 실패로 읽히지 않게 경고로 돌려준다
-  const lateHolds = await heldBy(deps.prisma, plan.lawId).catch((e: Error) => `다시 세지 못함(${e.message}) — 연결·개정 후보를 직접 확인`);
+  const lateHolds = await heldBy(deps.prisma, plan.lawId).catch((e: Error) => `다시 세지 못함(${e.message}) — 연결·법령 언급·개정 후보를 직접 확인`);
   return { ...done, lateHolds };
 }
 

@@ -8,7 +8,8 @@ import { ourLinks } from '../law-links/our-links';
  *
  * 인용 자동 찾기는 '제60조'를 조 머리 행(60//)에 잇는데, 항이 여럿인 조는 머리 행 본문이 비어 있어 항 개정
  * 이벤트가 항(60/1/)에만 생긴다. 같은 행만 보면 가장 흔한 연결이 실제 개정을 받지 못한다. 영향 조회·자동 생성의
- * 회사 찾기·변경 목록(거르기·개수)·추천 수가 모두 이 파일의 함수를 쓴다 — 화면에서 본 영향과 후보가 갈라지지 않게.
+ * 회사 찾기·변경 목록(거르기·개수)·추천 수·확정 전 연결의 '확인 필요' 알림(T-240)이 모두 이 파일의 함수를 쓴다 —
+ * 화면에서 본 영향과 후보·알림이 갈라지지 않게.
  *
  * ⚠️ **테넌트 경계.** LawArticle 은 회사 공용이다. 여기서 구한 법령조항 id 로 lawLink 를 찾을 때는 반드시
  * `ourLinks`(연결의 회사 + 조문의 실제 소속)로 건다 — 연결의 회사만 보고 조문의 소속을 안 본 것이 T-41 의 사고다.
@@ -34,18 +35,26 @@ export async function reachOf(prisma: PrismaService, lawArticleId: string): Prom
  * 연결의 회사와 조문의 실제 소속이 같은 연결만 센다(T-41). 회사별 생성은 그 회사 조건으로 다시 한다
  */
 export async function tenantsReached(prisma: PrismaService, lawArticleId: string): Promise<string[]> {
-  const reach = await reachOf(prisma, lawArticleId);
-  // 회사 id 만 먼저 뽑는다. Prisma 의 distinct 는 SQL DISTINCT 가 아니라 엔진에서 거르므로 DB 는 닿는 확정 연결 행을
+  return tenantsLinkedTo(prisma, await reachOf(prisma, lawArticleId), 'confirmed');
+}
+
+/**
+ * 닿는 법령조항(`reachOf`·`reachOfEvents` 가 구한 id)에 그 상태의 연결을 가진 회사들. 확정은 자동 생성의 회사 찾기(위),
+ * 추천은 '확인 필요' 알림의 회사 찾기(T-240)다 — 상태만 다르고 닿는 규칙과 회사 경계는 하나라서 함수도 하나로 둔다
+ */
+export async function tenantsLinkedTo(prisma: LinkReader, reach: string[], confirmState: 'confirmed' | 'suggested'): Promise<string[]> {
+  if (!reach.length) return [];
+  // 회사 id 만 먼저 뽑는다. Prisma 의 distinct 는 SQL DISTINCT 가 아니라 엔진에서 거르므로 DB 는 닿는 그 상태의 연결 행을
   // 다 읽는다(열은 회사 id 하나). "연결의 회사 = 조문의 회사"는 Prisma 조건 하나로 쓸 수 없어, 회사마다 다시 본다
   const candidates = await prisma.lawLink.findMany({
-    where: { lawArticleId: { in: reach }, confirmState: 'confirmed' },
+    where: { lawArticleId: { in: reach }, confirmState },
     select: { tenantId: true },
     distinct: ['tenantId'],
   });
   const reached: string[] = [];
   for (const { tenantId } of candidates) {
     const owned = await prisma.lawLink.findFirst({
-      where: ourLinks(tenantId, { lawArticleId: { in: reach }, confirmState: 'confirmed' }),
+      where: ourLinks(tenantId, { lawArticleId: { in: reach }, confirmState }),
       select: { id: true },
     });
     if (owned) reached.push(tenantId);

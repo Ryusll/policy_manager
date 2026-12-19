@@ -10,7 +10,7 @@
  * - `--plan`: DB 에 쓰지 않고(법제처 응답 캐시만 쓴다), 법령마다 반영할 판(공포 순)만 찍는다(T-151) — 운영에서 첫 반영 전에 규모를 본다
  * - `--rebaseline <법령 id>`: 등록 때 시행 전이던 개정이 본문에 묻힌 법령의 기준을 앞 판으로 되돌릴 계획을 찍는다(T-150 ④).
  *   `--apply` 를 붙여야 되돌린다(DB 백업 뒤, 동기화 cron 을 멈춘 상태에서 — 런북 7-5). 그다음 동기화가 묻힌 판부터 변경으로 반영한다.
- *   동기화가 이미 뒤 판을 반영한 법령은 `--reset` 을 더해야 다시 건다(그 법령의 이벤트·판 기록을 지운다 — 연결·개정 후보가 없을 때만).
+ *   동기화가 이미 뒤 판을 반영한 법령은 `--reset` 을 더해야 다시 건다(그 법령의 이벤트·판 기록을 지운다 — 연결·법령 언급·개정 후보가 없을 때만).
  *   `--rebaseline all`: 모든 법령의 계획만 찍는다(점검 — `--apply` 는 받지 않는다)
  * 종료 코드: 전부 성공 0, 하나라도 실패하면 1(cron 이 실패를 알 수 있게).
  */
@@ -38,8 +38,8 @@ async function rebaseline(deps: RebaselineDeps, lawId: string, o: { apply: boole
   console.log(
     `  기준 MST ${plan.stored.mst} → ${plan.target.mst}(등록 때 기준판 ${plan.baselineMst}). 다음 동기화가 다시 반영할 판: ${plan.replay.map(versionText).join(' → ')}`,
   );
-  if (plan.reset) console.log(`  처음부터 다시 반영(--reset) — 이 법령의 변경 이벤트 ${plan.reset.events}건과 판 기록 ${plan.reset.versions + 1}개를 지운다(연결·개정 후보 없음)`);
-  if (plan.linked) console.log(`  주의 — 이 법령에 ${plan.linked}이(가) 걸려 있다. 되돌리면 다음 동기화가 등록 때 이미 시행 중이던 판의 개정까지 그 회사들의 후보로 만든다`);
+  if (plan.reset) console.log(`  처음부터 다시 반영(--reset) — 이 법령의 변경 이벤트 ${plan.reset.events}건과 판 기록 ${plan.reset.versions + 1}개를 지운다(연결·법령 언급·개정 후보 없음)`);
+  if (plan.linked) console.log(`  주의 — 이 법령에 ${plan.linked}이(가) 걸려 있다. 되돌리면 다음 동기화가 등록 때 이미 시행 중이던 판의 개정까지 그 회사들의 후보·확인 알림으로 만든다`);
   if (!o.apply) {
     console.log('[law-sync --rebaseline] 계획만 찍었습니다(DB 에는 쓰지 않았습니다) — 되돌리려면 --apply');
     return 0;
@@ -49,7 +49,7 @@ async function rebaseline(deps: RebaselineDeps, lawId: string, o: { apply: boole
     `[law-sync --rebaseline] 되돌렸습니다 — 조항 ${done.articles}개를 앞 판 본문으로(이벤트 없음)${done.deletedEvents ? `, 지운 이벤트 ${done.deletedEvents}건` : ''}. 다음 동기화가 이 법령을 먼저 확인합니다.`,
   );
   if (done.lateHolds) {
-    console.log(`[law-sync --rebaseline] 경고 — 다시 거는 사이 이 법령에 ${done.lateHolds}이(가) 생겼습니다. 다음 동기화 전에 사람이 보세요(옛 개정까지 후보가 될 수 있다).`);
+    console.log(`[law-sync --rebaseline] 경고 — 다시 거는 사이 이 법령에 ${done.lateHolds}이(가) 생겼습니다. 다음 동기화 전에 사람이 보세요(옛 개정까지 후보·확인 알림이 될 수 있다).`);
     return 1;
   }
   return 0;
@@ -130,6 +130,8 @@ async function main(): Promise<number> {
       const a = run.amendments;
       console.log(
         `[law-sync] 개정 후보 — 이벤트 ${a.events}건 처리 · 새 후보 ${a.created}건(회사 ${a.tenants}곳)` +
+          // 확정 연결이 없어 후보가 0건인 실행에서도 '확인 필요' 알림(T-240)이 갔는지 보이게 늘 찍는다
+          ` · 확인 필요 알림 ${a.headsUps}건(회사·판마다 1건)` +
           (a.failed ? ` · 실패 ${a.failed}건(다음 실행에서 다시 처리)` : ''),
       );
     }

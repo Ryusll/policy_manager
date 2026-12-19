@@ -13,6 +13,7 @@ import LawImpactPanel from './LawImpactPanel';
 import { effectiveNotesDates } from '../lib/effectiveNotes';
 import { useI18n } from '../i18n/useI18n';
 import { lawVersionWithType } from '../lib/lawVersionLabel';
+import { needsTargetChange, targetChangeRow, withTargetChange } from '../lib/lawChangeTarget';
 
 const CHANGE_TYPE_STYLE: Record<string, string> = {
   created: 'bg-green-50 text-green-800 border-green-200',
@@ -39,10 +40,20 @@ export default function LawChangeList({ lawId, affectedOnlyDefault, expandable, 
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
   const openRef = useRef<HTMLLIElement | null>(null);
 
-  const { data: events = [], isLoading, isError } = useQuery({
+  const { data: listed = [], isLoading, isError, isSuccess } = useQuery({
     queryKey: ['law-changes', 'list', lawId ?? 'all', affectedOnly, limit],
     queryFn: () => lawChangesApi.list({ lawId, affected: affectedOnly, limit }),
   });
+
+  // 알림이 가리키는 변경이 최근 목록 밖일 수 있다(변경이 많은 판, 그 뒤로 쌓인 판) — 그 한 건을 따로 받아 끝에 붙인다(T-240).
+  // 펼친 줄(LawImpactPanel)과 같은 조회라 한 번만 받는다
+  const needsTarget = needsTargetChange({ targetId: initialOpenId, lawId, loaded: isSuccess, affectedOnly, events: listed });
+  const { data: targetImpact } = useQuery({
+    queryKey: ['law-changes', 'impact', initialOpenId],
+    queryFn: () => lawChangesApi.impact(initialOpenId!),
+    enabled: needsTarget,
+  });
+  const events = withTargetChange(listed, needsTarget ? targetChangeRow(targetImpact, lawId) : null);
 
   // 다른 화면에서 특정 변경으로 들어왔으면 그 행으로 스크롤한다
   useEffect(() => {

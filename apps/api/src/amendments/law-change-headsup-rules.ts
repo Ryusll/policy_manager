@@ -1,0 +1,83 @@
+/**
+ * 확정 전 연결이 걸린 법령 개정 알림 (T-240, SRS LAW-30) — 세는 규칙과 문구. DB 를 모르는 순수 함수다(읽기·쓰기는 law-change-headsup.ts).
+ *
+ * 확정된 연결이 없는 회사는 법령이 바뀌어도 개정 후보가 없어 알림이 한 건도 가지 않았다. 추천 연결만 있거나 법령 이름만
+ * 언급한 회사에도 '이 법령이 바뀌었으니 확인하라'고 알린다. 후보는 만들지 않는다 — 후보는 확정 연결에서만 나온다(ADR-0021).
+ */
+
+/** 개정 후보 알림(`[법령 개정] 법령명 조항`)과 같은 화면으로 가므로 제목 머리로 가른다 */
+export const HEADSUP_TITLE_TAG = '[법령 개정 · 확인 필요]';
+
+/** 본문에 이름을 적는 조문 수 — 나머지는 '외 N곳'. 어느 조문인지 한두 곳은 보여야 확인하러 갈 수 있다 */
+export const HEADSUP_NAMED = 3;
+
+/** 한 회사의 대상 — 조문 id 와 눌렀을 때 펼칠 변경 */
+export type HeadsUpTarget = {
+  /** 바뀐 조항(그 위 조·항 포함)에 추천 연결이 걸린 조문 */
+  suggested: string[];
+  /** 이 법령을 조 번호 없이 언급한 조문 — 이 판의 변경에 닿는 연결이 걸린 조문은 뺀 것 */
+  mentions: string[];
+  eventId: string;
+};
+
+/**
+ * 한 회사가 이 판으로 알림을 받는가, 받으면 무엇을 세는가.
+ *
+ * - 세는 것은 연결 행이 아니라 조문이다 — 한 조문이 조와 항에 함께 걸려 있어도, 바뀐 조항이 여럿이어도 한 번.
+ * - 언급에서 빼는 것은 이 판의 변경에 닿는 연결이 걸린 조문뿐이다. 닿는 추천이 걸린 조문은 추천 쪽에서 이미 셌고(두 번 세지
+ *   않는다), 닿는 확정이 걸린 조문은 개정 후보로 간다. 같은 법령의 바뀌지 않은 조항에만 연결이 걸린 조문은 빼지 않는다 — 그 연결은
+ *   이 판의 알림 길이 아니라서, 빼면 언급과 그 연결이 한 조문에 있는 회사가 아무 알림도 받지 못한다. 반려한 연결은 연결로 치지
+ *   않는다(반려는 그 조항과의 관계를 부정한 것이지 법령을 언급한 사실을 지운 것이 아니다).
+ * - 펼칠 변경은 이 회사의 추천 연결이 닿는 첫 변경이다. 언급뿐이면 판의 첫 변경(법령 화면 목록의 그 판 맨 위 줄).
+ * - 둘 다 0이면 null — 보내지 않는다. 확정 연결만 닿는 회사는 후보 알림으로 끝나고, 남은 추천이나 다른 조문의 언급이 있으면 받는다.
+ */
+export function headsUpTarget(args: {
+  /** 이 판의 변경 — 법령 화면 목록과 같은 순서 */
+  eventIds: string[];
+  /** 그 변경들에 연결이 닿는 우리 조문 — 확정·추천(law-link-reach 의 groupImpactArticles 가 센 것) */
+  reachedOf: (eventIds: string[]) => { confirmed: Set<string>; suggested: Set<string> };
+  /** 이 법령을 언급한 우리 조문 */
+  mentionArticleIds: string[];
+}): HeadsUpTarget | null {
+  const reached = args.reachedOf(args.eventIds);
+  const suggested = [...reached.suggested];
+  const mentions = [...new Set(args.mentionArticleIds)].filter((id) => !reached.suggested.has(id) && !reached.confirmed.has(id));
+  if (!suggested.length && !mentions.length) return null;
+  const first = suggested.length ? args.eventIds.find((id) => args.reachedOf([id]).suggested.size > 0) : undefined;
+  return { suggested, mentions, eventId: first ?? args.eventIds[0] };
+}
+
+/** 본문 한 줄의 재료 — 조문 수와 앞에서부터 몇 곳의 이름("취업규칙 제12조(휴가)") */
+export type HeadsUpSide = { count: number; names: string[] };
+
+function sideLine(lead: string, side: HeadsUpSide): string | null {
+  if (!side.count) return null;
+  const names = side.names.slice(0, side.count);
+  const rest = side.count - names.length;
+  return `${lead} ${side.count}곳${names.length ? `: ${names.join(', ')}${rest > 0 ? ` 외 ${rest}곳` : ''}` : ''}`;
+}
+
+/**
+ * 알림 한 건의 제목·본문·이동 주소. 수가 0인 쪽은 줄째 뺀다. 마지막 줄은 무엇을 해야 후보가 생기는지다 —
+ * 추천 연결이 있으면 확정, 언급뿐이면 조항에 연결부터.
+ */
+export function headsUpNotice(n: {
+  lawId: string;
+  lawName: string;
+  eventId: string;
+  /** 판 표기("법률 제21700호, 2026. 5. 26. 공포, 2026. 11. 27. 시행") — 한 법령의 판 둘이 함께 반영되면 이 줄로 가른다. 없으면 빈 문자열 */
+  version: string;
+  suggested: HeadsUpSide;
+  mentions: HeadsUpSide;
+}): { title: string; body: string; link: string } {
+  const body = [
+    n.version || null,
+    sideLine('바뀐 조항에 추천 연결이 걸린 우리 조문', n.suggested),
+    sideLine('이 법령을 조 번호 없이 언급한 우리 조문', n.mentions),
+    n.suggested.count ? '연결을 확정해야 개정 후보가 만들어집니다.' : '법령 조항에 연결하고 확정해야 개정 후보가 만들어집니다.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  // 이동 주소는 개정 후보 알림과 같은 형식이다 — 법령 화면이 `change` 로 그 변경을 펼친다
+  return { title: `${HEADSUP_TITLE_TAG} ${n.lawName}`, body, link: `/laws/${n.lawId}?change=${n.eventId}` };
+}

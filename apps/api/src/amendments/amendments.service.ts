@@ -35,6 +35,7 @@ import { diffLawText } from './amendment-text';
 import { generateRuleCandidate, RULES, RULESET_VERSION, TEMPLATES } from './amendment-rules';
 import { articlesWithCandidates, capConfidence, PARENT_LINK_FLAG } from './amendment-reach';
 import { amendmentRecipients } from './amendment-notify';
+import { markProcessed } from './law-change-headsup';
 import type { CandidateOrigin } from './amendment-catchup-rules';
 import { CANDIDATE_SELECT, currentState, presentCandidate } from './amendment-present';
 import { correctionAfter, detachStaleSources, recordSourceDetach, reopenRejectedLocked } from './amendment-correction';
@@ -344,15 +345,18 @@ export class AmendmentsService {
    * 동기화가 끝날 때 부른다 — 아직 처리하지 않은 이벤트마다, 확정 연결을 가진 회사별로 후보를 만든다.
    * 한 회사가 실패해도 다른 회사는 진행하고, 실패가 있었던 이벤트는 표시하지 않아 다음 실행에서
    * 다시 처리한다(이 변경으로 이미 후보가 있는 조문은 건너뛰므로 알림도 다시 가지 않는다 — onlyNew, T-148).
+   * 성공으로 끝난 이벤트는 처리 표시를 찍으면서, 추천 연결이나 법령 언급이 걸린 회사에 '확인 필요' 알림을 회사·판마다
+   * 한 번 보낸다(T-240) — 표시와 알림은 law-change-headsup.ts 의 markProcessed 가 한 트랜잭션으로 한다.
    */
   async processPendingEvents(limit = 100) {
     const events = await this.prisma.lawChangeEvent.findMany({
       where: { amendmentsProcessedAt: null },
-      orderBy: { detectedAt: 'asc' },
+      // 같은 판의 변경은 화면 순서로 — 확인 알림을 보내는 자리인 판의 첫 변경이 그 판에서 먼저 처리된다
+      orderBy: [{ detectedAt: 'asc' }, { nodeKey: 'asc' }],
       take: limit,
-      select: { id: true, lawArticleId: true },
+      select: { id: true, lawArticleId: true, lawVersionId: true },
     });
-    const summary = { events: events.length, tenants: 0, created: 0, failed: 0 };
+    const summary = { events: events.length, tenants: 0, created: 0, failed: 0, headsUps: 0 };
     for (const e of events) {
       let ok = true;
       if (e.lawArticleId) {
@@ -373,7 +377,13 @@ export class AmendmentsService {
         }
       }
       if (ok) {
-        await this.prisma.lawChangeEvent.update({ where: { id: e.id }, data: { amendmentsProcessedAt: new Date() } });
+        try {
+          summary.headsUps += await markProcessed(this.prisma, e);
+        } catch (err) {
+          // 표시와 알림이 함께 되돌려졌다 — 표시가 남지 않았으니 다음 실행이 이 이벤트를 다시 처리한다
+          summary.failed++;
+          this.log.warn(`이벤트 처리 표시·확인 알림 실패 — event ${e.id}: ${(err as Error)?.message ?? err}`);
+        }
       }
     }
     return summary;
