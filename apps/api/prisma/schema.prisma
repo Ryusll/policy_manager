@@ -1326,6 +1326,9 @@ model RegulatoryReviewItem {
   updatedBy       String?   @map("updated_by")
   /// 이 항목을 만든 뒤 문서의 단계가 바뀐 때 — 화면의 '단계 바뀜' 표시. 사용자가 항목을 고치면 지운다
   stageChangedAt  DateTime? @map("stage_changed_at")
+  /// 맞추기가 이 항목에서 이미 다룬 단계 변경 기록의 감지 시각 — 같은 변경을 다시 표시·알림하지 않는 기준(없으면 만든 때).
+  /// 사용자가 항목을 고쳐도 지우지 않는다. '해당 없음'에서 되살리면 그때로 올린다(그동안의 변경은 본 것으로 둔다)
+  stageSeenAt     DateTime? @map("stage_seen_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
