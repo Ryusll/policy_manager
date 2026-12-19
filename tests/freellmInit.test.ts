@@ -1,6 +1,8 @@
+import { createServer, type RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { buildConfig } from '../scripts/freellm/freellm-config.mjs';
-import { enabledPlatforms, enforcePolicy, keepPlatforms, keyRows, listedWith, policyProblem } from '../scripts/freellm/freellm-init.mjs';
+import { enabledPlatforms, enforcePolicy, keepPlatforms, keyRows, listedWith, policyProblem, requester } from '../scripts/freellm/freellm-init.mjs';
 
 /**
  * T-208 freellmapi 부팅 정책(scripts/freellm) — 허용 밖 제공사 키를 끈 뒤 키 목록을 다시 읽어 확인한다.
@@ -161,5 +163,56 @@ describe('허용 밖 키는 기다리기 전에 끈다 (T-208 검토)', () => {
     const call = (_path: string, o: { method?: string } = {}) => Promise.resolve(o.method === 'PATCH' ? null : stuck);
     const problem = await enforcePolicy(call, ['google'], { wait: (read: () => Promise<unknown>) => read(), log: () => undefined });
     expect(problem).toContain('허용 밖 제공사 키가 아직 켜져 있음: aihorde');
+  });
+});
+
+describe('관리 API 응답 처리 (T-208 S11 마지막 검토)', () => {
+  /** 가짜 관리 API 를 띄워 base 주소를 넘긴다 — 끝나면 붙은 연결까지 닫는다 */
+  const withServer = async (handler: RequestListener, f: (base: string) => Promise<void>) => {
+    const srv = createServer(handler);
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    try {
+      await f(`http://127.0.0.1:${(srv.address() as AddressInfo).port}`);
+    } finally {
+      srv.closeAllConnections();
+      await new Promise((r) => srv.close(r));
+    }
+  };
+  const failOf = (p: Promise<unknown>) => p.then(() => null, (e: Error) => e);
+
+  it('JSON 이 아닌 응답은 본문 없이 알린다 — 통합 키·세션이 오류 문구로 로그에 남지 않게 (T-208)', async () => {
+    await withServer((_q, s) => {
+      s.writeHead(200, { 'content-type': 'text/plain' });
+      s.end('sk-abcdef0123456789abcdef0123456789');
+    }, async (base) => {
+      const err = await failOf(requester(base).call('/api/settings/api-key'));
+      expect(err?.message).toBe('GET /api/settings/api-key → JSON 이 아닌 응답(HTTP 200)');
+    });
+    // JSON 이면 그대로 읽는다
+    await withServer((_q, s) => s.end(JSON.stringify({ apiKey: 'k' })), async (base) => {
+      expect(await requester(base).call('/api/settings/api-key')).toEqual({ apiKey: 'k' });
+    });
+  });
+
+  it('헤더 뒤에 본문을 한 바이트씩 흘려도 상한에서 끊는다 — 재점검과 키 파일 지우기가 멈추지 않게 (T-208)', async () => {
+    await withServer((_q, s) => {
+      s.writeHead(200, { 'content-type': 'application/json' });
+      const t = setInterval(() => s.write(' '), 50);
+      s.on('close', () => clearInterval(t));
+    }, async (base) => {
+      const started = Date.now();
+      const err = await failOf(requester(base, 300).call('/api/keys'));
+      expect(err).toBeInstanceOf(Error);
+      expect(Date.now() - started).toBeLessThan(3000);
+    });
+  });
+
+  it('ping 이 응답을 붙잡으면 뜨기를 기다리는 기한에서 실패로 알린다 (T-208)', async () => {
+    await withServer(() => undefined, async (base) => {
+      const started = Date.now();
+      const err = await failOf(requester(base, 200).waitReady(300));
+      expect(err?.message).toBe('freellmapi 가 3분 안에 뜨지 않음');
+      expect(Date.now() - started).toBeLessThan(5000);
+    });
   });
 });

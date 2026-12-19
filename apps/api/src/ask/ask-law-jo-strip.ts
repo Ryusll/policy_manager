@@ -1,4 +1,4 @@
-import { BRANCH, balanceBold, DOTS, joKeysOf } from './ask-report-clean';
+import { BRANCH, balanceBold, DOTS, joKeysOf, otherJoKey } from './ask-report-clean';
 
 /**
  * T-207·T-209 글 칸의 '법령 이름 + 조 번호' 거르기(SEARCH-4) — 직답·표의 영역·현재 상태·권고·종합 의견·근거 요약과 법령 칸에서
@@ -114,8 +114,10 @@ const OPEN_LEFT = '\uE003';
 const DROP_CLOSE = '\uE004';
 /** 지운 마지막 번호 뒤의 조 제목 괄호를 걷는 표시 — '제60조 및 제99조(벌칙)'에서 제99조를 지우면 '(벌칙)'도 그 번호의 것이다 */
 const DROP_TITLE = String.fromCharCode(0xe005);
+/** 괄호 첫 번호를 지우고 남긴 여는 괄호 — 그 뒤의 이음('(및 시행령 제30조)')만 걷는다. 원문의 '(또는 노동조합)'은 그대로 둔다 */
+const OPEN_KEPT = String.fromCharCode(0xe006);
 const MARKS = MARK.join('');
-const MARK_ANY = new RegExp(`[${MARKS}${OPEN_LEFT}${DROP_CLOSE}${DROP_TITLE}]`, 'g');
+const MARK_ANY = new RegExp(`[${MARKS}${OPEN_LEFT}${DROP_CLOSE}${DROP_TITLE}${OPEN_KEPT}]`, 'g');
 const AFTER_FINAL: Record<string, string> = { 를: '을', 는: '은', 가: '이', 와: '과', 로: '으로' };
 /** 받침 뒤에 '이'가 붙는 말 — '제60조라는' → '근로기준법이라는', '제60조다' → '근로기준법이다', '제99조고' → '근로기준법이고' */
 const COPULA = /[\uE001\uE002](라든가|라든지|라면서|라는|라고|라면|라서|라도|라야|란|랑|라|든지|든가|든|거나|나마|다|며|나|야말로|야|고|요)(?![가-힣])/g;
@@ -156,12 +158,18 @@ const PARTICLE_NEXT = /^(?:에서는|에서|에는|에도|에|의|을|를|은|�
 const markOf = (s: string) => (/[가-힣]$/.test(s) ? MARK[finalOf(s)] : '');
 /** 조 번호 바로 뒤의 조 제목 괄호('제99조(벌칙)') */
 const TITLE_NEXT = /^[(（][^()（）\n]{1,40}[)）]/;
+/**
+ * 지운 번호의 조 제목으로 볼 괄호('제99조(벌칙)'·'제99조 (벌칙)') — 법령 조 번호·참고가 든 괄호('(근로자퇴직급여 보장법 제8조 참고)'·
+ * '(및 같은 법 시행령 제30조)')는 덧붙인 말이다(S11 마지막 검토). 숫자·'법'·'령' 글자만으로는 막지 않는다 — '(3개월 이내의 탄력적
+ * 근로시간제)'·'(법령 요지 등의 게시)'·'(최저 연령과 취직인허증)'은 제목이다(S11 최종 검토)
+ */
+const TITLE = /^[(（](?![^()（）\n]*(?:(?:법|법률|령|규칙)\s*(?:제\s*)?\d+\s*조|참고|참조))[^()（）\n]{1,40}[)）]/;
 const DROP_TITLE_RE = new RegExp(`${DROP_TITLE}([${MARKS}]?)[(（][^()（）\\n]{1,40}[)）]`, 'g');
 /** 법령 이름에 붙여 쓴 때의 말('현행근로기준법'·'개정근로기준법') */
 const NAME_PREFIX = /^(?:현행|개정)$/;
 const LAST_WORD = /[가-힣A-Za-z]+$/;
 /** 걷고 남은 괄호 머리의 이음('(및 시행령 제30조)'·'(, 제61조)')과 괄호 끝의 이음 */
-const OPEN_JOIN = new RegExp(`([(（])\\s*(?:[,，${DOTS}]\\s*|(?:및|또는|혹은|그리고)\\s+)`, 'g');
+const OPEN_JOIN = new RegExp(`${OPEN_KEPT}\\s*(?:[,，${DOTS}]\\s*|(?:및|또는|혹은|그리고)\\s+)?`, 'g');
 const CLOSE_JOIN = new RegExp(`(?<!\\s)\\s*[,，${DOTS}]\\s*([)）])`, 'g');
 
 /**
@@ -215,19 +223,26 @@ export function stripLawJoInText(
       ? exact
       : entries.filter(([key]) => abbreviates(token, key) || abbreviates(whole, key) || (decreeKey !== token && abbreviates(decreeKey, key)));
     const given = (jo: string) => (generic ? lawJo.has(jo) : pool.some(([, jos]) => jos.has(jo)));
+    const next = text.slice(at + m.length);
+    const items = g.list.match(ITEM_ALL) ?? [];
+    const last = items[items.length - 1];
+    const after = `${g.until ?? ''}${g.close ?? ''}${g.tail}${g.pc}${g.tail2}${next}`;
     const ok = (item: string) => {
       const keys = joKeysOf(item);
-      return keys.length > 0 && keys.every(given);
+      if (keys.length > 0 && keys.every(given)) return true;
+      // 두 가지로 읽히는 마지막 번호('제50조의 1 주의'·'제76조의 2 명의')는 다른 읽기가 준 번호여도 남긴다(S11 최종 검토)
+      const other = item === last ? otherJoKey(item, after) : null;
+      return other !== null && given(other);
     };
-    const items = g.list.match(ITEM_ALL) ?? [];
     const range = RANGE.test(g.list);
     const kept = range ? (items.every(ok) ? items : []) : items.filter(ok);
     if (kept.length === items.length) return m;
-    const next = text.slice(at + m.length);
     if (kept.length) {
-      // 지운 마지막 번호 바로 뒤의 조 제목 괄호는 그 번호의 것이다 — 남긴 번호에 붙이지 않는다('제60조 및 제99조(벌칙)', T-209 반례 재탐침)
+      // 지운 마지막 번호 바로 뒤의 조 제목 괄호는 그 번호의 것이다 — 남긴 번호에 붙이지 않는다('제60조 및 제99조(벌칙)', T-209 반례 재탐침).
+      // 덧붙인 말 괄호도 지운 번호로 시작하면('(제99조 단서 참고)') 그 번호의 것이다(S11 최종 검토)
       const left = m.replace(g.list, kept.join(', '));
-      const titled = !g.pc && !ok(items[items.length - 1]) && TITLE_NEXT.test(next);
+      const parenKey = joKeysOf(TITLE_NEXT.exec(next)?.[0] ?? '')[0];
+      const titled = !g.pc && !ok(last) && (TITLE.test(next) || (parenKey !== undefined && parenKey === joKeysOf(last)[0]));
       // 번호와 제목 사이 공백도 걷는다 — 정규식이 긴 공백을 자리마다 다시 읽지 않게 여기서 자른다
       return titled ? `${left.trimEnd()}${DROP_TITLE}${markOf(kept[kept.length - 1])}` : left;
     }
@@ -239,7 +254,7 @@ export function stripLawJoInText(
     // 괄호가 조 번호 뒤로 이어진다 — 번호에 붙여 쓴 조사가 오면('근로기준법(제99조에 따른 휴가)') 괄호를 걷어 조사를 이름에 붙이고,
     // 아니면('근로기준법(제60조 등)'·'근로기준법(제99조 이 규정의 적용 제외)'·'(제99조까지 적용)') 여는 괄호를 남긴다. 띄어 쓴 '이'·'도'는
     // 조사가 아니다(T-209 반례 재탐침)
-    if (g.po) return !g.tail && PARTICLE_NEXT.test(next) ? `${head}${MARK[finalOf(g.name)]}${DROP_CLOSE}` : `${head}${g.sp}${g.po.trim()}`;
+    if (g.po) return !g.tail && PARTICLE_NEXT.test(next) ? `${head}${MARK[finalOf(g.name)]}${DROP_CLOSE}` : `${head}${g.sp}${g.po.trim()}${OPEN_KEPT}`;
     if (g.open && g.close) return end(`${until}${g.tail}${g.pc}${g.tail2}`);
     // 여는 별표만 걸렸다 — 번호 뒤가 띄어 쓴 낱말이면 굵게를 이름 뒤로 옮기고('근로기준법 **만 15세 …**'), 붙여 쓴 조사면 표시를
     // 남겨 뒤에서 조사를 이름에 맞춘다(T-209 반례 재탐침)
@@ -250,12 +265,12 @@ export function stripLawJoInText(
   // 걷은 괄호의 짝을 걷고 그 뒤 조사를 괄호 안 끝 낱말에 맞춘다('(제99조에 따른 휴가)을' → '…에 따른 휴가를'). 닫는 괄호가 없으면
   // (칸 길이로 잘린 글) 여는 괄호도 걷는다(T-209 반례 재탐침)
   const dropped = out
+    .replace(OPEN_JOIN, '')
     .replace(DROP_TITLE_RE, '$1')
     .replace(new RegExp(`${DROP_CLOSE}([^()（）]{0,200})[)）]`, 'g'), (_m, inner: string) => `${inner}${markOf(inner)}`)
     .replace(new RegExp(`${DROP_CLOSE}(?![\\s\\S]*[)）])`, 'g'), '')
     .replace(new RegExp(DROP_CLOSE, 'g'), '(');
   return balanceBold(fixParticles(resolveOpenLeft(dropped)))
-    .replace(OPEN_JOIN, '$1')
     .replace(CLOSE_JOIN, '$1')
     .replace(/[(（]\s*[)）]/g, '')
     .replace(/\s{2,}/g, ' ');

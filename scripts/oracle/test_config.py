@@ -114,6 +114,21 @@ class OracleConfigTest(unittest.TestCase):
         self.assertIn('AI_QA_MODELS', result.stderr)
         self.assertIn('AI_QA_ALLOWED_PLATFORMS', result.stderr)
 
+    def test_free_ai_rejects_prefixed_or_suffixed_router_models(self):
+        """T-208 제공사를 붙이거나 이어 쓴 auto·fusion('openrouter/auto'·'auto-free')도 배포를 막고, 이름에 그 글자가 든 모델은 받는다"""
+        config = self.with_free_ai(
+            'FREELLMAPI_ENCRYPTION_KEY=' + '0' * 64 + '\nFREELLMAPI_ADMIN_PASSWORD=' + 'p' * 24
+            + '\nFREELLMAPI_GOOGLE_KEY=AIza-test\nAI_QA_MODELS=gemini-3.8-flash\n')
+        api_env = config['services']['api']['environment']
+        self.assertEqual(self.validate(config).returncode, 0)
+        for router in ['openrouter/auto', 'auto-free', 'x/fusion-1', 'groq/AUTO:fast']:
+            api_env['AI_QA_MODELS'] = 'gemini-3.8-flash,' + router
+            result = self.validate(config)
+            self.assertNotEqual(result.returncode, 0, router)
+            self.assertIn('AI_QA_MODELS', result.stderr, router)
+        api_env['AI_QA_MODELS'] = 'gemini-3.8-flash,groq/autonomy-8b'
+        self.assertEqual(self.validate(config).returncode, 0)
+
     def test_mock_ai_provider_and_direct_key_are_rejected(self):
         """T-208 검토 운영에 모의 AI(mock)나 값으로 넣은 통합 키(AI_QA_API_KEY)가 있으면 배포를 막는다(값은 찍지 않는다)"""
         with open(self.env_file, 'a', encoding='utf-8') as f:

@@ -278,4 +278,13 @@ describe('검토 지적 반영 — 다시 보내기·마지막 수단·고르기
     expect(p.cfg.allowedPlatforms).toEqual(['google']);
     expect(p.cfg.models).toEqual(['gemini-3.8-flash']);
   });
+
+  it("제공사를 붙이거나 이어 쓴 auto·fusion('openrouter/auto'·'auto-free')도 버린다 — 이름에 그 글자가 든 모델은 남긴다 (T-208)", () => {
+    const p = createAskProvider({
+      AI_QA_PROVIDER: 'freellmapi',
+      AI_QA_MODELS: 'openrouter/auto,auto-free,google/AUTO,x/fusion-1,groq/auto:fast,gemini-3.8-flash,groq/autonomy-8b',
+      AI_QA_API_KEY: 'k',
+    }) as unknown as { cfg: OpenAiCompatConfig };
+    expect(p.cfg.models).toEqual(['gemini-3.8-flash', 'groq/autonomy-8b']);
+  });
 });

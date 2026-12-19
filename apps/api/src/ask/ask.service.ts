@@ -232,7 +232,8 @@ export class AskService {
         citedArticleIds: data.citedArticleIds ?? [],
         contextRowCount: data.contextRowCount ?? 0,
         aiCalled: data.aiCalled,
-        model: data.usages.at(-1)?.model ?? null,
+        // 실제로 답한 마지막 모델 — 실패한 시도의 사용량은 모델이 ''이다. 아무도 답하지 않았으면 null(S11 마지막 검토)
+        model: [...data.usages].reverse().find((u) => u.model)?.model ?? null,
         inputTokens: sum('inputTokens'),
         outputTokens: sum('outputTokens'),
         cacheReadTokens: sum('cacheReadTokens'),

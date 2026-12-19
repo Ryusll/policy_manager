@@ -10,7 +10,7 @@
 // 어디서 끝나든 받은 데까지 보고서를 쓴다(재료 '<보고서>.json'은 질문마다 api 로그 범위와 함께 쓴다 — 실행이 끊겨도 남는다). 모델이 칸을 못 채워 넘어간 일은 실행이 끝난 뒤 보고서 머리의 범위로
 // 서버 api 로그를 받아 --from·--api-log 로 맞춘다(런북 7-9-1 9번).
 // 시연 회사에만 쓴다 — 무료 제공사(Google 무료 등급)는 보낸 내용을 학습에 쓸 수 있다(D-26). 토큰·비밀번호는 출력하지 않는다.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { StopError, createClient } from '../demo/lib/api.mjs';
@@ -96,11 +96,23 @@ export async function main(argv, env, io, deps = {}) {
     io.err(`보고서 자리에 쓰지 못했습니다(${opts.out}.json) — ${e.message}`);
     return 2;
   }
+  // 보내기 전에 멈추면(비밀번호·로그인·켜짐·한도·범위) 방금 쓴 빈 재료를 지운다 — 같은 --out 으로 다시 돌릴 수 있게. 보낸 뒤에는
+  // 받은 행이 든 재료라 남긴다(S11 마지막 검토)
+  let sent = false;
+  const stopBeforeSend = (code) => {
+    if (sent) return code;
+    try {
+      (deps.unlink ?? unlinkSync)(`${opts.out}.json`);
+    } catch (e) {
+      io.err(`빈 재료를 지우지 못했습니다(${opts.out}.json) — ${e.message}. 같은 --out 으로 다시 돌리려면 이 파일을 지웁니다.`);
+    }
+    return code;
+  };
   const config = cfg.config;
   if (!config.password) config.password = (await (deps.prompt ?? promptHidden)('관리자 비밀번호: ')) ?? '';
   if (!config.password) {
     io.err('비밀번호가 없습니다 — VEDA_DEMO_PASSWORD 를 주거나 터미널에서 입력하세요.');
-    return 2;
+    return stopBeforeSend(2);
   }
   const now = deps.now ?? Date.now;
   const api = createClient({ base: config.base, fetchImpl: deps.fetchImpl, paceMs: deps.paceMs, sleepImpl: deps.sleepImpl, log: io.out });
@@ -125,6 +137,7 @@ export async function main(argv, env, io, deps = {}) {
       const w = logWindow(when, endedAt);
       return { endedAt, logSince: w.since, logUntil: w.until };
     };
+    sent = true;
     const run = await askAll({
       api,
       questions,
@@ -159,10 +172,10 @@ export async function main(argv, env, io, deps = {}) {
   } catch (e) {
     if (e instanceof StopError) {
       io.err(e.message);
-      return 3;
+      return stopBeforeSend(3);
     }
     io.err(`실패 — ${e.message}`);
-    return 1;
+    return stopBeforeSend(1);
   }
 }
 

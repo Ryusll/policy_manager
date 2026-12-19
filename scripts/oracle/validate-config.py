@@ -77,7 +77,8 @@ def check_free_ai(services, api_env):
     if "@sha256:" not in (free.get("image") or ""):
         errors.append("freellmapi 이미지는 digest(@sha256:)로 고정해야 합니다.")
     models = [m.strip() for m in (api_env.get("AI_QA_MODELS") or "").split(",") if m.strip()]
-    if any(re.match(r"(auto|fusion)(:|$)", m, re.I) for m in models):
+    # 제공사를 붙이거나('openrouter/auto') 이어 쓴 이름('auto-free')도 막는다 — 마지막 경로 조각의 첫 낱말로 본다(api 와 같다)
+    if any(re.match(r"(auto|fusion)\b", m.rsplit("/", 1)[-1].strip(), re.I) for m in models):
         errors.append("AI_QA_MODELS 에 auto·fusion 은 쓸 수 없습니다(허용 목록 밖 모델까지 고릅니다).")
     platforms = [p.strip() for p in (api_env.get("AI_QA_ALLOWED_PLATFORMS") or "").split(",") if p.strip()]
     if any(p not in ("google", "groq") for p in platforms):

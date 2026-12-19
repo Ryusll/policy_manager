@@ -1,6 +1,6 @@
 // T-207 ⑤ 규정 질문 실측 — 앞 실행의 재료('<보고서>.json')로 보고서만 다시 만든다(run-ask-eval.mjs --from). 로그인하지 않는다.
 // api 로그를 주면 '넘어간 시도' 줄을 기록 id 로 맞춘다(tried.mjs, 런북 7-9-1 9번).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { aggregate, summaryTable, toMarkdown } from './lib.mjs';
 import { mergeTried } from './tried.mjs';
@@ -8,13 +8,18 @@ import { mergeTried } from './tried.mjs';
 /**
  * @param {{ from: string, apiLog: string | null, out: string }} opts
  * @param {{ out: (s: string) => void, err: (s: string) => void }} io
- * @param {{ readFile?: (path: string) => string, writeFile?: (path: string, text: string) => void }} deps
- * @returns {number} 0 끝남, 1 api 로그가 비었거나 이 실행의 기록을 하나도 찾지 못함(보고서는 쓴다), 2 인자·재료
+ * @param {{ readFile?: (path: string) => string, writeFile?: (path: string, text: string) => void, exists?: (path: string) => boolean }} deps
+ * @returns {number} 0 끝남, 1 api 로그가 비었거나 이 실행의 기록을 하나도 찾지 못함(보고서는 쓴다), 2 인자·재료·이미 있는 --out
  */
 export function rebuild(opts, io, deps = {}) {
   // 하나뿐인 재료나 받은 로그를 보고서로 덮지 않는다
   if ([opts.from, opts.apiLog].filter(Boolean).some((p) => resolve(p) === resolve(opts.out))) {
     io.err('--out 이 --from·--api-log 와 같은 파일입니다 — 재료와 로그를 덮지 않게 다른 파일을 줍니다');
+    return 2;
+  }
+  // 있는 파일도 덮지 않는다 — 다른 실행의 재료·보고서를 잃지 않게. 대소문자만 다른 --from 경로(macOS)도 여기서 막힌다(S11 마지막 검토)
+  if ((deps.exists ?? existsSync)(opts.out)) {
+    io.err(`--out 에 이미 파일이 있습니다(${opts.out}) — 앞 보고서·다른 실행의 재료를 덮지 않게 다른 이름을 줍니다`);
     return 2;
   }
   const read = deps.readFile ?? ((path) => readFileSync(path, 'utf8'));

@@ -193,7 +193,8 @@ export default function AskPage() {
             )}
 
             {historyId ? (
-              <AskHistoryView id={historyId} canOpenLaws={canOpenLaws} onFollowUp={followFromHistory} followUpDisabled={asking} />
+              // 질문을 바꾸면 새로 그린다 — 이미 받은 지난 질문은 불러오는 화면 없이 바로 그려져, 앞 질문에서 펼친 목록이 옮겨 붙는다
+              <AskHistoryView key={historyId} id={historyId} canOpenLaws={canOpenLaws} onFollowUp={followFromHistory} followUpDisabled={asking} />
             ) : (
               turns.map((turn) => (
                 <AskTurnView

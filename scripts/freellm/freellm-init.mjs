@@ -85,31 +85,49 @@ export function keepPlatforms(env) {
   return allowed.filter((p) => provided.includes(p));
 }
 
-async function waitReady() {
-  for (let i = 0; i < 90; i++) {
-    try {
-      const r = await fetch(`${BASE}/api/ping`);
-      if (r.ok) return;
-    } catch {
-      // 아직 뜨는 중 — 2초 뒤 다시 본다(3분 넘으면 아래에서 실패로 알린다)
-    }
-    await sleep(2000);
-  }
-  throw new Error('freellmapi 가 3분 안에 뜨지 않음');
-}
+/** 관리 API 한 번의 상한 — 응답을 붙잡거나 한 바이트씩 흘려도 끝난다(본문 읽기까지 끊는다). 뜨기를 기다리는 것은 모두 3분까지 */
+const TIMEOUT_MS = 30_000;
+const READY_MS = 180_000;
 
-async function call(path, { token, method = 'GET', body } = {}) {
-  const r = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await r.text();
-  if (!r.ok) throw new Error(`${method} ${path} → HTTP ${r.status}`);
-  return text ? JSON.parse(text) : null;
+/**
+ * 관리 API 부르기 — 요청마다 시간 상한을 걸고, JSON 이 아닌 응답은 본문 없이 알린다(세션·통합 키가 든 응답일 수 있어 오류 문구로
+ * 컨테이너 로그에 남지 않게, S11 마지막 검토). call(path, opts)와 waitReady()를 돌려준다
+ */
+export function requester(base, timeoutMs = TIMEOUT_MS) {
+  const call = async (path, { token, method = 'GET', body } = {}) => {
+    const r = await fetch(`${base}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${method} ${path} → HTTP ${r.status}`);
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`${method} ${path} → JSON 이 아닌 응답(HTTP ${r.status})`);
+    }
+  };
+  const waitReady = async (readyMs = READY_MS) => {
+    const until = Date.now() + readyMs;
+    while (Date.now() < until) {
+      try {
+        const r = await fetch(`${base}/api/ping`, { signal: AbortSignal.timeout(timeoutMs) });
+        if (r.ok) return;
+      } catch {
+        // 아직 뜨는 중이거나 응답이 늦다 — 2초 뒤 다시 본다(기한을 넘기면 아래에서 실패로 알린다)
+      }
+      await sleep(2000);
+    }
+    throw new Error('freellmapi 가 3분 안에 뜨지 않음');
+  };
+  return { call, waitReady };
 }
 
 async function main() {
+  const { call, waitReady } = requester(BASE);
   await waitReady();
   const password = (process.env.FREELLMAPI_ADMIN_PASSWORD || '').trim();
   if (!password) throw new Error('FREELLMAPI_ADMIN_PASSWORD 가 비어 있음');

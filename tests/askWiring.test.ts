@@ -101,4 +101,19 @@ describe('답 단계와 기록 마무리의 연결 (T-207)', () => {
     await finish('rec-2', { aiCalled: true, usages: [usage] });
     expect(lines).toEqual(['질문 기록 rec-1 — 넘어간 시도: select m0 한도, answer m1 형식 미달', '질문 기록 rec-2 — 넘어간 시도: 없음']);
   });
+
+  it("실패한 시도의 빈 모델('')은 답한 모델로 적지 않는다 — 답한 마지막 모델, 없으면 null (T-207)", async () => {
+    const update = vi.fn(() => Promise.resolve());
+    const svc = new AskService({ aiQaLog: { update } } as unknown as PrismaService, {} as AskConsentService);
+    Object.assign(svc, { log: { log: () => undefined, warn: () => undefined } });
+    const finish = (svc as unknown as { finish: (id: string, data: { aiCalled: boolean; usages: AiUsage[] }) => Promise<void> }).finish.bind(svc);
+    const modelOf = (id: string) =>
+      (update.mock.calls as unknown as [{ where: { id: string }; data: { model: string | null } }][]).find(([a]) => a.where.id === id)?.[0].data.model;
+    // 고르기는 답했고 답하기 다섯 모델이 한도에 걸렸다 — 빈 칸이 아니라 고르기를 답한 모델
+    await finish('rec-3', { aiCalled: true, usages: [{ ...usage, model: 'google/m1' }, { ...usage, model: '', tried: ['answer m1 한도'] }] });
+    // 아무 단계도 답하지 못했다(502·503) — 답한 모델이 없다
+    await finish('rec-4', { aiCalled: true, usages: [{ ...usage, model: '', tried: ['select m0 한도'] }] });
+    expect(modelOf('rec-3')).toBe('google/m1');
+    expect(modelOf('rec-4')).toBeNull();
+  });
 });

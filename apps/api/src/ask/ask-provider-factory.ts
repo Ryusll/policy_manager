@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { AnthropicAskProvider, type AskProvider } from './ask-provider';
 import { MockAskProvider } from './ask-mock-provider';
 import { FREE_DEFAULT_MODELS, FREE_DEFAULT_PLATFORMS, OpenAiCompatAskProvider } from './ask-openai-compat';
+import { baseModel } from './ask-openai-util';
 import { askProviderKind } from './ask-provider-kind';
 
 /**
@@ -50,8 +51,9 @@ export function createAskProvider(env: NodeJS.ProcessEnv = process.env): AskProv
     const asked = listFrom(env.AI_QA_ALLOWED_PLATFORMS, FREE_DEFAULT_PLATFORMS);
     const platforms = asked.filter((p) => FREE_DEFAULT_PLATFORMS.includes(p));
     if (platforms.length < asked.length) log.warn('AI_QA_ALLOWED_PLATFORMS 의 고지 밖 제공사는 쓰지 않는다(google·groq 만)');
-    // 모델은 이름을 직접 준다 — auto·fusion 은 허용 목록 밖 모델까지 고르므로 버린다
-    const models = listFrom(env.AI_QA_MODELS, FREE_DEFAULT_MODELS).filter((m) => !/^(auto|fusion)(:|$)/i.test(m));
+    // 모델은 이름을 직접 준다 — auto·fusion 은 허용 목록 밖 모델까지 고르므로 버린다. 제공사를 붙이거나('openrouter/auto')
+    // 이어 쓴 이름('auto-free'·'fusion-1')도 같다 — 마지막 경로 조각의 첫 낱말로 본다(S11 마지막 검토)
+    const models = listFrom(env.AI_QA_MODELS, FREE_DEFAULT_MODELS).filter((m) => !/^(auto|fusion)\b/i.test(baseModel(m)));
     return new OpenAiCompatAskProvider({
       baseUrl: (env.AI_QA_BASE_URL?.trim() || 'http://freellmapi:3001/v1').replace(/\/+$/, ''),
       apiKey: () => readApiKey(env),

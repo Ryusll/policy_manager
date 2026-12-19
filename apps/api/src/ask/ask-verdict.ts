@@ -111,13 +111,14 @@ function combine(cs: Clause[]): Verdict | null {
   const kinds = new Set<Kind>(cs.map((c) => c.kind));
   kinds.delete('Z');
   const only = (...allowed: Kind[]) => [...kinds].every((k) => allowed.includes(k));
+  // 칸이 '보완 필요'로 시작하고(앞의 조 표시는 건너뛴다) 뒤가 그 설명(일부·결함·규정 없음·긍정)이면 모델이 고른 값이다
+  // ('보완 필요(일부 누락)'·'보완 필요 (대체로 부합하나 일부 미흡)'·'보완 필요 (대체로 부합하나 법령에 맞도록 개정)') — 긍정과
+  // 고칠 일이 섞여도 짐작할 것이 없어 아래 두 null 보다 먼저 본다(S11 마지막 검토)
+  const first = cs.find((c) => c.kind !== 'Z');
+  if (first?.exact && first.kind === 'R' && only('R', 'P', 'M', 'G')) return '보완 필요';
   if (kinds.has('G') && cs.some((c, i) => c.neg || (c.undone && cs.slice(i + 1).some((d) => d.kind === 'G')))) return null;
   // 권고 말 없이 끝난 '…도록 개정'은 긍정과 함께면 이미 고쳤다는 설명일 수 있다('부합 (법령에 맞도록 개정)', T-207 반례 재탐침)
   if (kinds.has('G') && cs.some((c) => c.bare)) return null;
-  // 칸이 '보완 필요'로 시작하고(앞의 조 표시는 건너뛴다) 뒤가 그 설명(일부·결함·규정 없음·긍정)이면 모델이 고른 값이다
-  // ('보완 필요(일부 누락)'·'보완 필요 (대체로 부합하나 일부 미흡)')
-  const first = cs.find((c) => c.kind !== 'Z');
-  if (first?.exact && first.kind === 'R' && only('R', 'P', 'M', 'G')) return '보완 필요';
   if (kinds.has('N')) return only('N', 'W') ? '해당 없음' : null;
   if (kinds.has('C')) return only('C', 'G', 'OK', 'W') ? '추가 확인 필요' : null;
   if (kinds.has('P')) return only('P', 'G', 'R', 'M') ? '부분 부합' : null;

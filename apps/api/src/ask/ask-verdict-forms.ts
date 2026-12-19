@@ -34,15 +34,15 @@ export interface Clause {
 
 /**
  * 꾸밈말(낱말 n개까지, 한글·숫자만)과 끝까지 맞는 꼴 — 꾸밈말이 막는 말에 걸리면(조사를 걷은 뒤에도) 맞지 않은 것으로 본다.
- * 받는 낱말(allow)을 주면 꾸밈말 낱말이 모두 그 안이어야 한다
+ * 받는 낱말(allow)을 주면 꾸밈말 낱말이 모두 그 안이어야 한다. rawDeny 는 조사를 걷지 않은 꾸밈말에만 댄다 — 조사가 뜻을 가르는 말
  */
-function form(cores: string[], deny?: RegExp, n = 4, allow?: RegExp): (c: string) => boolean {
+function form(cores: string[], deny?: RegExp, n = 4, allow?: RegExp, rawDeny?: RegExp): (c: string) => boolean {
   const re = new RegExp(`^((?:[가-힣0-9·ㆍ]+\\s+){0,${n}}?)(?:${cores.join('|')})$`);
   return (c) => {
     const m = re.exec(c);
     if (!m) return false;
     const pre = ` ${m[1]}`;
-    if (deny && deniedIn(deny, pre)) return false;
+    if ((deny && deniedIn(deny, pre)) || rawDeny?.test(pre)) return false;
     return !allow || m[1].split(/\s+/).every((t) => !t || allow.test(t));
   };
 }
@@ -133,8 +133,12 @@ const IS_C = form(
   C_DENY,
   6,
 );
-/** '확인되지 않음' — 위반·결함을 찾지 못했다는 말('위반 사항 확인되지 않음'·'법령과 상이한 부분 확인되지 않음')은 확인 필요가 아니다 */
-const IS_C_FOUND = form(['확인되지\\s*않음'], new RegExp(`${C_DENY.source}|${FOUND_DENY.source}|${FOUND_MORE.source}`), 6);
+/**
+ * '확인되지 않음' — 위반·결함을 찾지 못했다는 말('위반 사항 확인되지 않음'·'법령과 상이한 부분 확인되지 않음')은 확인 필요가 아니다.
+ * 꾸민 명사를 찾지 못했다는 말(FOUND_MORE)은 조사를 걷지 않고 본다 — '자료 부족으로 판단 기준'의 '으로'를 걷으면 부족한 기준을 찾지
+ * 못했다는 말로 읽힌다(S11 마지막 검토)
+ */
+const IS_C_FOUND = form(['확인되지\\s*않음'], new RegExp(`${C_DENY.source}|${FOUND_DENY.source}`), 6, undefined, FOUND_MORE);
 const IS_N = form(
   [
     `해당\\s*(?:사항\\s*)?(?:없음|없다|없습니다|무|아님|아닙니다|안\\s*됨|(?:하|되)지\\s*않음|(?:하|되)지\\s*않습니다|없는\\s*것으로\\s*${SEEM})|미해당|비해당`,
@@ -175,7 +179,14 @@ const IS_R_KEEP = form([`(?:${GREEN})(?:\\s*(?:이|을|를|가))?\\s*(?:필요|�
  */
 const R_SO_ADVICE = new RegExp(`^.+(?:도록|게)\\s+(?:${ACTION})${PART}\\s*${ADVICE}$`);
 const R_SO_BARE = new RegExp(`^(.+)도록\\s+(?:${ACTION})$`);
-const DONE_PRE = /이미|벌써|완료|지난해|작년|전년|최근|즉시|\d{2,4}\s*년/;
+/**
+ * 끝난 일을 말하는 앞말 — 때가 법령 개정을 꾸미면('2025년 개정 근로기준법에 맞도록'·'최근 개정된 법령에 맞도록'·'2024년 근로기준법
+ * 개정에 맞도록') 고친 때가 아니다. 개정한 일을 잇는 말('최근 개정하여')은 끝난 일이다. '즉시'는 고치라는 말이다(S11 마지막 검토).
+ * '2024년 개정으로'·'최근 개정을 통해'·'개정 시'·'개정에서'도 법령 개정을 꾸민다(S11 최종 검토)
+ */
+const DONE_PRE = new RegExp(
+  `이미|벌써|완료|(?:지난해|작년|전년|최근|\\d{2,4}\\s*년)(?!(?:도|에)?\\s*(?:${LAW_NOUN}\\s*)?(?:개정|시행|공포|변경|신설|제정)(?!하|했|되(?!는)|됐|돼|함|됨|을\\s*통|\\s*(?:시|때)(?:\\s|$)|에서|으로|로))`,
+);
 function soOf(c: string): { bare: boolean } | null {
   if (R_SO_ADVICE.test(c)) return { bare: false };
   const m = R_SO_BARE.exec(c);
@@ -236,9 +247,10 @@ export function classifyClause(c: string): Clause | null {
   if (IS_C(c) || IS_C_FOUND(c)) found.push({ kind: 'C' });
   if (IS_N(c)) found.push({ kind: 'N' });
   if (IS_OK(c) || IS_OK_AGAINST(c) || IS_OK_UNFAV(c)) found.push({ kind: 'OK' });
-  // '기준 이상 아님'·'60세 이상 아님'의 '이상'은 결함 낱말('이상 없음')이 아니라 '그보다 많음'이다
-  if ((IS_W(c) && !/(?:기준|\d)\s*이상/.test(c)) || IS_W_DONE(c) || IS_W_FIXED(c)) found.push({ kind: 'W' });
-  else if (IS_W_RULE(c)) found.push({ kind: 'W', rule: true });
+  // '기준 이상 아님'·'60세 이상 아님'의 '이상'은 결함 낱말('이상 없음')이 아니라 '그보다 많음'이다. '관련 규정 마련됨'은 고친 일이면서
+  // 규정 있음이다 — 단서 뒤에 오면 무엇이 예외인지 빠진 칸이다(S11 마지막 검토)
+  const rule = IS_W_RULE(c);
+  if ((IS_W(c) && !/(?:기준|\d)\s*이상/.test(c)) || IS_W_DONE(c) || IS_W_FIXED(c) || rule) found.push({ kind: 'W', ...(rule ? { rule } : {}) });
   if (IS_M(c)) found.push({ kind: 'M' });
   return found.length === 1 ? found[0] : null;
 }

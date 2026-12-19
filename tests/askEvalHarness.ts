@@ -68,13 +68,17 @@ export const io = () => {
   const lines: string[] = [];
   return { lines, io: { out: (s: string) => lines.push(s), err: (s: string) => lines.push(`ERR ${s}`) } };
 };
-/** 보고서 자리는 늘 비어 있다고 본다(exists) — 이 컴퓨터의 실제 파일에 기대지 않게 */
+/**
+ * 보고서 자리는 늘 비어 있다고 보고(exists), 보내기 전에 멈춰도 빈 재료를 지우지 않는다(unlink) — 이 컴퓨터의 실제 파일에 기대거나
+ * 그 파일을 지우지 않게. 실제 파일로 보는 시험은 둘을 undefined 로 넘긴다
+ */
 export const deps = (fetchImpl: unknown, extra: Record<string, unknown> = {}) => ({
   fetchImpl,
   paceMs: 0,
   sleepImpl: () => Promise.resolve(),
   when: '2026-12-07T00:00:00Z',
   exists: () => false,
+  unlink: () => undefined,
   ...extra,
 });
 
