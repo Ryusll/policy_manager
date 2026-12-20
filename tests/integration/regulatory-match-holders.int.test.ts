@@ -192,4 +192,14 @@ describe('입법 동향 — 담아 둔 회사의 단계 변경과 맞추기 전 
     expect(trendNoticeCount(tid(manual))).toBe(count + 1);
     expect(latestTrendNotice(tid(manual))!.title).toBe('[입법 동향] 단계가 바뀐 검토 항목 2건');
   });
+
+  it('담아 둔 회사를 문서 id 로만 찾는 조회가 색인을 쓴다 — 회사와 항목이 늘어도 맞추기가 검토 항목 표 전체를 읽지 않게', () => {
+    const def = sql(`SELECT indexdef FROM pg_indexes WHERE tablename = 'regulatory_review_items' AND indexname = 'regulatory_review_items_document_id_idx'`);
+    expect(def).toContain('(document_id)');
+    // 맞추기(regulatory-match-pending 의 collectHits)는 문서 id 로만 찾는다. 시험 DB 의 표는 작아 순차 읽기나 고유 색인을 통째로
+    // 훑는 비트맵 읽기가 더 싸게 잡히므로, 둘을 끄고 문서 id 한 값으로 찾는 계획을 본다 — 색인이 없으면 고유 색인 전체 읽기로 간다
+    const plan = sql(`SET enable_seqscan = off; SET enable_bitmapscan = off;
+      EXPLAIN SELECT tenant_id FROM regulatory_review_items WHERE document_id = '${doc.direct}';`);
+    expect(plan).toMatch(/Index (Only )?Scan using regulatory_review_items_document_id_idx/);
+  });
 });

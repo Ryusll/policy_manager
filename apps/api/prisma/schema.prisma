@@ -1337,6 +1337,8 @@ model RegulatoryReviewItem {
 
   @@unique([tenantId, documentId])
   @@index([tenantId, state, createdAt])
+  /// 단계가 바뀐 문서를 담아 둔 회사를 문서 id 로만 찾는다(맞추기, regulatory-match-pending) — 위 고유 색인은 회사 id 가 앞이라 쓰지 못한다
+  @@index([documentId])
   @@map("regulatory_review_items")
 }
 
