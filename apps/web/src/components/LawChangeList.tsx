@@ -55,6 +55,12 @@ export default function LawChangeList({ lawId, affectedOnlyDefault, expandable, 
   });
   const events = withTargetChange(listed, needsTarget ? targetChangeRow(targetImpact, lawId) : null);
 
+  // 같은 법령 화면에 머문 채 다른 알림의 '자세히 보기'를 눌러 `?change=` 만 바뀌면 이 목록은 다시 마운트되지 않는다 — 펼친 줄을
+  // 주소가 가리키는 변경으로 옮긴다. 처음 값만 읽으면 앞 변경이 펼친 채 남는다(화면 확인 2차, T-240·T-159 — 판마다 두 알림이 온다)
+  useEffect(() => {
+    if (initialOpenId) setOpenId(initialOpenId);
+  }, [initialOpenId]);
+
   // 다른 화면에서 특정 변경으로 들어왔으면 그 행으로 스크롤한다
   useEffect(() => {
     if (initialOpenId && openRef.current) openRef.current.scrollIntoView({ block: 'center' });

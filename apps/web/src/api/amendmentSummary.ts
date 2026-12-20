@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import client from './client';
+import { invalidateNotifications } from './notifications';
 
 /**
  * 대시보드 법령 개정 배너(T-158) — `GET /amendments/summary`. 관리자·편집자만 부른다(열람자는 403). 메뉴 배지는 목록의 건수(pendingCount).
@@ -43,10 +44,11 @@ export const amendmentSummaryApi = {
 
 /**
  * 후보가 생기거나 바뀔 수 있는 동작 뒤에 — 연결 확정(창 안 변경으로 후보가 생긴다, T-149)·연결 수정·삭제·후보 만들기.
- * 'amendments' 로 시작하는 쿼리(목록·배너·배지)를 함께 다시 읽게 한다
+ * 'amendments' 로 시작하는 쿼리(목록·배너·배지)를 함께 다시 읽게 한다. 후보가 생기면 '개정 후보 N건' 알림도 함께 생기므로
+ * (T-149·T-159) 벨의 안 읽은 수와 목록도 다시 읽는다 — 그러지 않으면 45초 뒤에야 바뀐다(화면 확인 2차)
  */
 export function invalidateAmendmentCounts(qc: QueryClient) {
-  return qc.invalidateQueries({ queryKey: ['amendments'] });
+  return Promise.all([qc.invalidateQueries({ queryKey: ['amendments'] }), invalidateNotifications(qc)]);
 }
 
 /**

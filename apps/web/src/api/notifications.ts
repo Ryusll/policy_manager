@@ -1,4 +1,16 @@
+import type { QueryClient } from '@tanstack/react-query';
 import client from './client';
+
+/** 벨의 목록과 안 읽은 수 — 읽음 처리, 그리고 알림이 생기는 동작(후보가 생기는 연결 확정·후보 만들기 등) 뒤에 함께 다시 읽는다 */
+export const NOTIFICATIONS_KEY = ['notifications'] as const;
+export const NOTIFICATIONS_UNREAD_KEY = ['notifications-unread'] as const;
+
+export function invalidateNotifications(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
+    qc.invalidateQueries({ queryKey: NOTIFICATIONS_UNREAD_KEY }),
+  ]);
+}
 
 export type UserNotification = {
   id: string;
