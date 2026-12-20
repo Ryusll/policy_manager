@@ -2,10 +2,11 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { breather } from '../common/breather';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { evidenceSource, withHeldVersions } from './evidence-version';
-import { compileLawDictionary, type KnownAliases, type LawDictionary } from './law-citation-dict';
-import { definesAlias, type FoundCitations, findLawCitations } from './law-citation-find';
+import type { KnownAliases, LawDictionary } from './law-citation-dict';
+import { type FoundCitations, findLawCitations } from './law-citation-find';
 import { refNodeKey } from './law-citation-refs';
 import { type LawArticleIndex, type ResolvedCitation, resolveCitations } from './law-citation-resolve';
+import { aliasesBefore, lawDictionaryOf } from './law-find-read';
 import type { ArticleScan, ArticleScanOf, LawMentionFound, ScannedVersion, ScanOptions } from './law-find.types';
 import { policyArticleRows } from './policy-articles';
 import { scanVersionsOf, type ScanVersion } from './scan-version';
@@ -81,9 +82,8 @@ export class LawFindService {
   }
 
   /**
-   * 같은 규정에서 이 조문보다 앞에 있는 조문들이 정한 줄임말(T-166). 사내 규정은 제2조에서 `근로기준법(이하 "법"이라 한다)` 로 정하고
-   * 뒤 조문에서 '법 제60조'라고 쓴다 — 조문 글만 읽으면 그 인용을 놓친다. 정의가 있는 조문만 훑는다(대개 한두 개다). 다른 규정의
-   * 줄임말은 읽지 않는다 — 규정마다 '법'이 가리키는 법령이 다르다
+   * 같은 규정에서 이 조문보다 앞에 있는 조문들이 정한 줄임말(T-166) — 읽는 법은 law-find-read 의 `aliasesBefore` 하나다(한꺼번에
+   * 확정이 추천을 다시 잴 때도 같은 함수로 읽는다). 다른 규정의 줄임말은 읽지 않는다
    */
   private async aliasesBefore(tenantId: string, articleId: string, dict: LawDictionary): Promise<KnownAliases> {
     const article = await this.prisma.article.findFirst({
@@ -92,25 +92,12 @@ export class LawFindService {
     });
     if (!article) return new Map();
     const order = (await policyArticleRows(this.prisma, tenantId, article.chapter.policyId)).map((a) => a.id);
-    const before = order.slice(0, Math.max(order.indexOf(articleId), 0));
-    let known: KnownAliases = new Map();
-    const pause = breather();
-    for (let i = 0; i < before.length; i += CHUNK) {
-      const chunk = before.slice(i, i + CHUNK);
-      const versions = await scanVersionsOf(this.prisma, chunk);
-      for (const id of chunk) {
-        const content = versions.get(id)?.content;
-        if (definesAlias(content)) known = findLawCitations([content], dict, known).aliases;
-        await pause();
-      }
-    }
-    return known;
+    return (await aliasesBefore(this.prisma, order, new Set([articleId]), dict)).get(articleId) ?? new Map();
   }
 
-  /** 등록 법령 사전 — 제명과 약칭. 법령은 회사 공용이라 경계가 없다. id 순으로 읽어 같은 이름의 법령이 늘 같은 순서로 나온다 */
-  private async dictionary(): Promise<LawDictionary> {
-    const laws = await this.prisma.law.findMany({ select: { id: true, lawName: true, shortTitle: true }, orderBy: { id: 'asc' } });
-    return compileLawDictionary(laws);
+  /** 등록 법령 사전 — 한꺼번에 확정이 추천을 다시 잴 때와 같은 사전이다(law-find-read) */
+  private dictionary(): Promise<LawDictionary> {
+    return lawDictionaryOf(this.prisma);
   }
 
   /**

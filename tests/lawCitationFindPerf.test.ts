@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evidenceSource, type VersionForEvidence } from '../apps/api/src/law-links/evidence-version';
-import { compileLawDictionary, type KnownAliases } from '../apps/api/src/law-links/law-citation-dict';
+import { compileLawDictionary, type KnownAliases, type LawDictEntry, type LawDictionary } from '../apps/api/src/law-links/law-citation-dict';
 import { definesAlias, findLawCitations } from '../apps/api/src/law-links/law-citation-find';
 import { type LawArticleIndex, resolveCitations } from '../apps/api/src/law-links/law-citation-resolve';
 import { LAWS } from './lawCitationFindKit';
@@ -13,9 +13,10 @@ import { LAWS } from './lawCitationFindKit';
  * (검토 재현 — `회사(이하 "` 뒤에 공백 12,000자를 가져오면 그 뒤 자동 찾기가 2.7초 동안 /health 를 막았다).
  *
  * 재는 것: 찾기 전체(줄임말 정의가 있는지 → 인용 찾기 → 법령조항에 잇기)가 쓴 CPU 시간. 벽시계가 아니다 — 시험을 돌리는 장비가
- * 다른 일로 바빠도 덜 흔들리게. 한도는 20만 자에 300ms 다. 장비가 느릴 때를 대비해, 같은 길이의 평범한 글(문장마다 인용이 하나씩
- * 있는 글)을 읽는 시간의 열 배가 그보다 크면 그쪽을 쓴다. 가장 촘촘한 글(세 글자마다 인용 하나)이 평범한 글의 네다섯 배이고,
- * 고치기 전의 꼴들은 스무 배에서 수천 배였다.
+ * 다른 일로 바빠도 덜 흔들리게. 한도는 '같은 길이의 평범한 글(문장마다 인용이 하나씩 있는 글)을 읽는 시간의 열 배'와 300ms 가운데 큰
+ * 쪽이다. 평범한 글 20만 자가 60~160ms 걸리므로 실제 한도는 0.6~1.6초다 — 20만 자를 300ms 안에 읽는다는 뜻이 아니다(300ms 는
+ * 장비가 아주 빠를 때의 바닥이다). 가장 촘촘한 글(세 글자마다 인용 하나)이 평범한 글의 네다섯 배이고, 고치기 전의 꼴들은 스무 배에서
+ * 수천 배였다. 사전은 대개 일곱 개짜리로 재고, 등록 법령이 수천 개일 때는 맨 아래에서 따로 잰다.
  * 먼저 2만 자로 잰다. 거기서 이미 20만 자의 한도를 넘으면 20만 자는 돌리지 않는다(제곱으로 느는 꼴은 20만 자에서 몇 분에서 몇 시간이
  * 걸리고, 도는 동안 멈출 수 없다).
  */
@@ -42,15 +43,15 @@ const cpuMs = () => {
   return (u.user + u.system) / 1000;
 };
 
-function findAll(text: string, known?: KnownAliases) {
+function findAll(text: string, known?: KnownAliases, dict = DICT) {
   definesAlias(text);
-  const found = findLawCitations([text], DICT, known);
+  const found = findLawCitations([text], dict, known);
   return { found, resolved: resolveCitations(found.groups, INDEX) };
 }
 
-function timeOf(text: string, known?: KnownAliases): number {
+function timeOf(text: string, known?: KnownAliases, dict = DICT): number {
   const t0 = cpuMs();
-  findAll(text, known);
+  findAll(text, known, dict);
   return cpuMs() - t0;
 }
 
@@ -63,8 +64,9 @@ const repeated = (unit: string) => (n: number) => rep(unit, n);
 const WIDE_SPACE = String.fromCharCode(0x3000);
 const NBSP = String.fromCharCode(0xa0);
 
-/** 평범한 글 — 문장마다 인용이 하나 있다. 한도를 정하는 잣대다 */
-const PLAIN = rep('회사는 근로기준법 제60조에 따라 연차 유급휴가를 주어야 한다. ', FULL);
+/** 평범한 글 — 문장마다 인용이 하나 있다. 한도를 정하는 잣대다(사전은 늘 일곱 개짜리로 잰다) */
+const PLAIN_UNIT = '회사는 근로기준법 제60조에 따라 연차 유급휴가를 주어야 한다. ';
+const PLAIN = rep(PLAIN_UNIT, FULL);
 const budgetNow = () => Math.max(BUDGET_MS, PLAIN_TIMES * timeOf(PLAIN));
 let firstBudget: number | undefined;
 
@@ -72,14 +74,15 @@ let firstBudget: number | undefined;
  * 한도 안에 끝나는가. 한 번 넘었다고 바로 떨어뜨리지 않는다 — 쓰레기 수집이 끼어들었거나 장비가 그 순간 느려진 것일 수 있다. 그럴 때는
  * 평범한 글을 바로 다시 재서 한도를 맞추고 두 번까지 더 잰다(가장 빠른 값으로 본다)
  */
-function expectWithinBudget(make: (n: number) => string, known?: KnownAliases) {
-  let budget = (firstBudget ??= Math.min(budgetNow(), budgetNow(), budgetNow()));
+function expectWithinBudget(make: (n: number) => string, known?: KnownAliases, big?: { dict: LawDictionary; times: number }) {
+  const times = big?.times ?? 1;
+  let budget = times * (firstBudget ??= Math.min(budgetNow(), budgetNow(), budgetNow()));
   for (const n of SIZES) {
     const text = make(n);
-    let ms = timeOf(text, known);
+    let ms = timeOf(text, known, big?.dict);
     for (let again = 0; again < 2 && ms >= budget && ms < budget * FAR_OVER; again += 1) {
-      budget = Math.max(budget, budgetNow());
-      ms = Math.min(ms, timeOf(text, known));
+      budget = Math.max(budget, times * budgetNow());
+      ms = Math.min(ms, timeOf(text, known, big?.dict));
     }
     expect(ms, `${n.toLocaleString('en-US')}자에 ${ms.toFixed(0)}ms — 한도 ${budget.toFixed(0)}ms`).toBeLessThan(budget);
   }
@@ -186,6 +189,55 @@ describe('인용·정의를 20만 자 되풀이해도 한도 안에 끝난다 (T
     expect(first.aliases.has('가0')).toBe(true);
     expectWithinBudget(repeated('가0 제1조 가1 제2조 법 제3조 '), first.aliases);
   }, TIMEOUT);
+});
+
+describe('등록 법령이 수천 개여도 한도 안에 끝난다 (T-165 재검토 반영)', () => {
+  // 현행 법령 전체에 가까운 수 — 제명과 약칭을 더해 4,300개쯤. 낱말 둘을 이은 제명('○○△△법'·'○○ 및 △△에 관한 법률')에 약칭과
+  // 시행령을 섞는다(앞머리가 같은 이름이 많다 — 실제 법령 이름도 그렇다)
+  const WORDS = '근로 고용 산업 안전 보건 개인 정보 보호 통신 금융 거래 소비자 환경 건축 도로 교통 의료 약사 식품 위생 교육 학교 세무 관세 조세 국세 지방 자치 재정 회계 감사 공정 독점 규제 전자 문서 서명 특허 상표 저작 방송 해양 수산 농업 축산 산림 철도 항공 에너지 주택 토지 수도'.split(' ');
+  const laws: LawDictEntry[] = [...LAWS];
+  let n = 0;
+  for (const a of WORDS) {
+    for (const b of WORDS) {
+      if (a === b) continue;
+      n += 1;
+      const law: LawDictEntry =
+        n % 2 ? { id: `big${n}`, lawName: `${a}${b}법`, shortTitle: n % 6 === 1 ? `${a}${b[0]}법` : null } : { id: `big${n}`, lawName: `${a} 및 ${b}에 관한 법률`, shortTitle: n % 4 === 0 ? `${a}${b}법` : null };
+      laws.push(law);
+      if (n % 5 === 0) laws.push({ id: `big${n}d`, lawName: `${law.lawName} 시행령` });
+    }
+  }
+  const BIG = compileLawDictionary(laws);
+  const cited = laws.map((l, i) => `${l.lawName} 제${(i % 400) + 1}조에 따른다. `).join('');
+  const glued = laws.map((l) => l.lawName.replaceAll(' ', '')).join('');
+
+  it('사전 — 제명·약칭 4,000개 이상', () => {
+    expect(BIG.names.length).toBeGreaterThan(4_000);
+    // 큰 사전으로도 같은 것을 찾는다 — 빈 글을 재고 있지 않다
+    const found = findAll(cited.slice(0, 20_000), undefined, BIG).found;
+    expect(found.groups.length).toBeGreaterThan(500);
+    expect(found.unregistered).toEqual([]);
+  });
+
+  // 사전이 커져도 보통 글은 같은 한도다 — 글에 없는 글자로 시작하거나 끝나는 이름은 훑지 않는다
+  const SAME: [string, (n: number) => string][] = [
+    ['평범한 글(문장마다 근로기준법 제60조)', repeated(PLAIN_UNIT)],
+    ['등록된 이름 넷을 섞어 쓰는 글', repeated(`회사는 ${laws[10].lawName} 제5조와 ${laws[11].lawName} 제15조, ${laws[2000].lawName} 제3조를 지킨다. 그 밖의 사항은 ${laws[3000].lawName}에 따른다. `)],
+    ['사전의 낱말만 늘어놓은 글(이름은 없다)', repeated(WORDS.join(' '))],
+  ];
+  it.each(SAME)('%s', (_name, make) => expectWithinBudget(make, undefined, { dict: BIG, times: 1 }), TIMEOUT);
+
+  // 이름으로만 채운 글은 한도를 세 배로 본다. 등록된 이름마다 글을 한 번씩 훑기 때문에(occurrencesOf ②) 이런 글에서는 걸리는 시간이
+  // 사전 크기에 비례해 는다 — 이름 4,300개·20만 자에서 0.6~0.9초(평범한 글의 여섯 배에서 열여섯 배), 13,000개면 1초 남짓이었다.
+  // 보통 크기 조문(1,500자)은 4,300개에서 3ms 쯤이다. 여기서는 그보다 더 번지지 않는지만 본다 — 사전이 이보다 커질 일이 생기면 본문을
+  // 한 번만 지나며 이름을 찾는 방식으로 바꿔야 한다
+  const DENSE: [string, (n: number) => string][] = [
+    ['사전의 이름을 차례로 모두 인용하는 글', repeated(cited)],
+    ['사전의 이름만 띄어 늘어놓은 글(언급만)', repeated(laws.map((l) => `${l.lawName} `).join(''))],
+    ['사전의 이름을 띄어쓰기 없이 이어 붙인 글', repeated(glued)],
+    ['이름의 마지막 글자만 뺀 글(끝까지 맞지 않는다)', repeated(laws.map((l) => `${l.lawName.slice(0, -1)} `).join(''))],
+  ];
+  it.each(DENSE)('%s', (_name, make) => expectWithinBudget(make, undefined, { dict: BIG, times: 3 }), TIMEOUT);
 });
 
 describe('인용이 많은 긴 조문의 근거 원천 고르기 (T-165)', () => {

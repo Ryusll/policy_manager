@@ -24,6 +24,7 @@ import { confirmedLinks, linkTrail, ourLinks } from '../apps/api/src/law-links/o
 import { parseDateOnly } from '../apps/api/src/common/date-only';
 import { LockBusyException } from '../apps/api/src/common/row-locks';
 import { compactEvidence } from '../apps/api/src/law-links/evidence-version';
+import { type ArticleTexts, fakeReadDb } from './lawReadKit';
 
 /**
  * 규정 단위 찾기·한꺼번에 확정(T-166, SRS LAW-26) — 거르는 규칙과, 미리 보기·확정이 따라잡기의 같은 길을 부르는 모양.
@@ -76,11 +77,11 @@ describe('한꺼번에 확정할 수 있는 추천 — 명시 인용뿐', () => 
     expect([BULK_CONFIRM_MAX, POLICY_SCAN_MAX_ARTICLES, SUGGESTION_MAX_ROWS]).toEqual([200, 3000, 500]);
   });
 
-  it('근거 문구가 지금 글에서 사라진 추천은 명시 인용이어도 건너뛴다(notExplicit) — 이미 확정·반려한 것은 그대로 notSuggested', () => {
+  it('지금 글에서는 명시 인용이 아닌 추천은 찾을 때 명시 인용이었어도 건너뛴다(notExplicit) — 이미 확정·반려한 것은 그대로 notSuggested', () => {
     const rows = [
-      { id: 'kept', confirmState: 'suggested', suggestDetail: EXPLICIT, evidenceGone: false },
-      { id: 'gone', confirmState: 'suggested', suggestDetail: EXPLICIT, evidenceGone: true },
-      { id: 'done-gone', confirmState: 'confirmed', suggestDetail: EXPLICIT, evidenceGone: true },
+      { id: 'kept', confirmState: 'suggested', suggestDetail: EXPLICIT, staleNow: false },
+      { id: 'gone', confirmState: 'suggested', suggestDetail: EXPLICIT, staleNow: true },
+      { id: 'done-gone', confirmState: 'confirmed', suggestDetail: EXPLICIT, staleNow: true },
       { id: 'unknown', confirmState: 'suggested', suggestDetail: EXPLICIT },
     ];
     const r = classifyBulk(['kept', 'gone', 'done-gone', 'unknown'], rows);
@@ -179,18 +180,17 @@ interface BulkRow {
   confirmState: string;
   suggestDetail: unknown;
   articleId?: string;
+  lawArticleId?: string;
   evidenceText?: string | null;
 }
 
-/** 조문이 지금 가진 글 — 시행 중인 판의 본문(`current`), 시행 중인 판이 없을 때의 가장 최근 판(`latest`), 관련 법령 메모(`note`) */
-type ArticleTexts = Record<string, { current?: string; latest?: string; note?: string | null }>;
-
 /**
  * 한꺼번에 확정 서비스의 가짜 — `held` 는 잠근 뒤 읽힌 연결(기본: 확정할 수 있는 것 모두가 그 사이 바뀌지 않았다).
- * `texts` 는 조문마다 찾기가 지금 읽는 글(기본: 조문 a1 의 시행 중인 판이 근거 문구를 담고 있다)
+ * `texts` 는 조문마다 찾기가 지금 읽는 글(기본: 조문 a1 의 시행 중인 판이 근거 문구를 담고 있다). 연결은 따로 적지 않으면 조문 a1 이
+ * 근로기준법 제60조를 인용한 것이다. 글을 읽는 쪽(판·메모·사전·법령조항)은 `lawReadKit` 의 가짜 DB 다
  */
 function bulkSetup(input: BulkRow[], held?: { id: string; confirmState: string }[], texts: ArticleTexts = { a1: { current: `연차휴가는 ${EVIDENCE} 준다.` } }) {
-  const rows = input.map((r) => ({ articleId: 'a1', evidenceText: EVIDENCE, ...r }));
+  const rows = input.map((r) => ({ articleId: 'a1', lawArticleId: 'labor:60//', evidenceText: EVIDENCE, ...r }));
   const unchanged = rows.filter((r) => r.confirmState === 'suggested' && isExplicit(r.suggestDetail)).map((r) => ({ id: r.id, confirmState: r.confirmState }));
   const tx = {
     // 잠금 도우미는 기다림 한도를 건 뒤(set_config) 잠금 문장을 보낸다 — 문장으로 가른다. 잡으라고 준 id 의 행만 돌려준다
@@ -202,30 +202,9 @@ function bulkSetup(input: BulkRow[], held?: { id: string; confirmState: string }
     $executeRaw: vi.fn(() => Promise.resolve(1)),
     lawLink: { updateMany: vi.fn((_args: { where: unknown; data: Record<string, unknown> }) => Promise.resolve({ count: 0 })) },
   };
-  const versionId = (articleId: string, basis: 'current' | 'latest') => `${basis}:${articleId}`;
   const prisma = {
-    lawLink: { findMany: vi.fn((_args: { where: unknown }) => Promise.resolve(rows)) },
-    // 훑는 판(scan-version) — 시행 중인 판을 먼저 묻고(status IN …), 없는 조문만 가장 최근 판을 묻는다
-    $queryRaw: vi.fn((sql: Prisma.Sql) => {
-      const basis = sql.sql.includes('status IN') ? 'current' : 'latest';
-      const asked = sql.values.filter((v): v is string => typeof v === 'string');
-      return Promise.resolve(asked.filter((id) => texts[id]?.[basis] !== undefined).map((id) => ({ id: versionId(id, basis) })));
-    }),
-    articleVersion: {
-      findMany: vi.fn((args: { where: { id: { in: string[] } } }) =>
-        Promise.resolve(
-          args.where.id.in.map((id) => {
-            const [basis, articleId] = id.split(':') as ['current' | 'latest', string];
-            return { id, articleId, versionNum: basis === 'current' ? 1 : 2, content: texts[articleId]?.[basis] ?? '', repealedOn: null };
-          }),
-        ),
-      ),
-    },
-    article: {
-      findMany: vi.fn((args: { where: { id: { in: string[] } } }) =>
-        Promise.resolve(args.where.id.in.map((id) => ({ id, relatedLawNote: texts[id]?.note ?? null }))),
-      ),
-    },
+    ...fakeReadDb({ texts }),
+    lawLink: { findMany: vi.fn((_args: { where: unknown; select: Record<string, boolean> }) => Promise.resolve(rows)) },
     $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   const none = { events: 0, articles: 0, created: 0, failed: [] as string[], notifyFailed: false, failedLawIds: [] as string[] };
@@ -382,6 +361,51 @@ describe('한꺼번에 확정 — 근거 문구가 지금 글에서 사라진 �
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(prisma.articleVersion.findMany).not.toHaveBeenCalled();
     expect(prisma.article.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('한꺼번에 확정 — 근거 문구의 글자는 남았지만 찾기가 지금 그 글을 명시 인용으로 읽지 않는 옛 추천 (T-166 재검토 반영)', () => {
+  // 찾을 때는 '근로기준법 제60조'의 명시 인용이었다. 그 뒤 본문이 바뀌었는데 근거 문구의 글자는 여전히 들어 있다
+  const CITE = '근로기준법 제60조';
+  const DRIFT = [
+    { id: 'kept', confirmState: 'suggested', suggestDetail: EXPLICIT, articleId: 'a1', evidenceText: CITE },
+    { id: 'branch', confirmState: 'suggested', suggestDetail: EXPLICIT, articleId: 'a2', evidenceText: CITE },
+    { id: 'newline', confirmState: 'suggested', suggestDetail: EXPLICIT, articleId: 'a3', evidenceText: CITE },
+    { id: 'negated', confirmState: 'suggested', suggestDetail: EXPLICIT, articleId: 'a4', evidenceText: CITE },
+  ];
+  const TEXTS: ArticleTexts = {
+    a1: { current: '연차휴가는  근로기준법 제60조에\n따라 준다.' },
+    a2: { current: '연차휴가는 근로기준법 제60조의2에 따라 준다.' },
+    a3: { current: '연차휴가는 근로기준법\n제60조에 따라 준다.' },
+    a4: { current: '근로기준법 제60조는 적용하지 아니한다.' },
+  };
+  const IDS = DRIFT.map((r) => r.id);
+  const SKIP = { notExplicit: 3, notSuggested: 0, notFound: 0 };
+
+  it('미리 보기 — 다른 조(제60조의2)를 인용하게 된 글, 이름과 조 번호 사이에서 줄이 바뀐 글, 부정문이 된 글의 추천은 세지 않는다', async () => {
+    const { svc, prisma, catchup } = bulkSetup(DRIFT, undefined, TEXTS);
+    expect(await svc.preview('t1', IDS)).toMatchObject({ confirmable: 1, skipped: 3, skippedDetail: SKIP });
+    expect(catchup.forConfirmedLinks).toHaveBeenCalledWith('t1', ['kept'], { plan: true });
+    // 어느 법령조항의 추천인지를 함께 읽어야 다시 잴 수 있다
+    expect(prisma.lawLink.findMany.mock.calls[0][0].select).toMatchObject({ articleId: true, lawArticleId: true, evidenceText: true });
+  });
+
+  it('확정 — 미리 보기와 같게 가른다: 그런 추천은 잡지도 확정하지도 않고 따라잡기에 넘기지 않는다', async () => {
+    const { svc, tx, catchup } = bulkSetup(DRIFT, undefined, TEXTS);
+    expect(await svc.confirm('t1', 'u1', IDS)).toMatchObject({ confirmed: 1, skipped: 3, skippedDetail: SKIP });
+    expect(tx.lawLink.updateMany.mock.calls[0][0].where).toEqual({ id: { in: ['kept'] }, tenantId: 't1', confirmState: 'suggested' });
+    expect(catchup.afterLinksConfirmed).toHaveBeenCalledWith('t1', ['kept'], 'u1');
+  });
+
+  it('글을 다시 읽는 것은 한꺼번에 확정할 뻔한 추천뿐이다 — 이미 확정한 것, 명시 인용이 아닌 것의 조문은 읽지 않는다', async () => {
+    const rows = [
+      { id: 'kept', confirmState: 'suggested', suggestDetail: EXPLICIT, articleId: 'a1', evidenceText: CITE },
+      { id: 'done', confirmState: 'confirmed', suggestDetail: EXPLICIT, articleId: 'a2', evidenceText: CITE },
+      { id: 'alias', confirmState: 'suggested', suggestDetail: ALIAS, articleId: 'a3', evidenceText: CITE },
+    ];
+    const { svc, prisma } = bulkSetup(rows, undefined, TEXTS);
+    expect(await svc.preview('t1', ['kept', 'done', 'alias'])).toMatchObject({ confirmable: 1, skippedDetail: { notExplicit: 1, notSuggested: 1, notFound: 0 } });
+    expect(prisma.article.findMany.mock.calls[0][0].where).toMatchObject({ id: { in: ['a1'] } });
   });
 });
 

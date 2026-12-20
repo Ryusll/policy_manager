@@ -283,6 +283,50 @@ describe('T-166 규정 단위 찾기·한꺼번에 확정', () => {
     expect(drafts.articleIds.map((id) => byArticle[id])).toEqual(['suggested/-', 'suggested/-', 'confirmed/bulk']);
   });
 
+  it('근거 문구의 글자가 남아 있어도 찾기가 지금 그 글에서 같은 조항의 명시 인용을 읽지 않으면 한꺼번에 확정하지 않는다 — 제4조 → 제4조의2, 이름과 조 번호 사이 줄바꿈, 부정문 (T-166 재검토 반영)', async () => {
+    const drift = seedPolicy(tenantId, `DFT-${Date.now().toString(36)}`, '고쳐 쓴 규정', [
+      `회사는 ${A.name} 제4조에 따른다.`,
+      `회사는 ${A.name} 제3조에 따른다.`,
+      `회사는 ${A.name} 제4조에 따른다.`,
+      `회사는 ${A.name} 제3조에 따른다.`,
+    ]);
+    const found = await scanPolicy(drift.policyId);
+    expect(shape(found.body.suggestions)).toEqual([[1, '제4조', true, true], [2, '제3조', true, true], [3, '제4조', true, true], [4, '제3조', true, true]]);
+    const ids = found.body.suggestions.map((s: any) => s.id as string);
+    const [branch, newline, negated, spaced] = ids;
+    // 고치기 전에는 넷 다 확정할 수 있다 — 제3조·제4조에는 창 안 변경이 하나씩 있다
+    expect((await post('/law-links/confirm-bulk/preview', { linkIds: ids })).body).toMatchObject({ confirmable: 4, skipped: 0, candidates: 4 });
+
+    // 본문을 고친다. 네 조문 모두 옛 근거 문구('○○법 제N조')의 글자는 그대로 들어 있다(근거 문구는 공백을 빼고 견준다)
+    const rewrite = (i: number, content: string) => seedVersions(drift.articleIds[i], [[randomUUID(), 1, 'published', '2020-01-01', content]]);
+    rewrite(0, `회사는 ${A.name} 제4조의2에 따른다.`); // 다른 조(가지 조)를 인용한다
+    rewrite(1, `회사는 ${A.name}\n제3조에 따른다.`); // 이름과 조 번호 사이에서 줄이 바뀌었다 — 찾기는 줄을 넘겨 잇지 않는다
+    rewrite(2, `회사는 ${A.name} 제4조는 적용하지 아니한다.`); // 부정문이 됐다
+    rewrite(3, `회사는  ${A.name}   제3조에\n따른다.`); // 공백만 달라졌다 — 그대로 명시 인용이다
+
+    // 다시 훑어도 옛 추천은 그대로 남는다(법령에 제4조의2 가 없어 새 추천도 없다). 줄이 바뀐 조문은 조 번호 없는 언급으로 읽힌다
+    const again = await scanPolicy(drift.policyId);
+    expect(again.body).toMatchObject({ created: 0, scanned: 3, mentions: 1 });
+    expect(shape(again.body.suggestions)).toEqual([[1, '제4조', true, false], [2, '제3조', true, false], [3, '제4조', true, false], [4, '제3조', true, false]]);
+
+    const before = { candidates: candidatesOf(tenantId).length, notes: (await lawNotes(t.token)).length };
+    const SKIP = { notExplicit: 3, notSuggested: 0, notFound: 0 };
+    const preview = await post('/law-links/confirm-bulk/preview', { linkIds: ids });
+    expect(preview.body).toEqual({ confirmable: 1, skipped: 3, skippedDetail: SKIP, candidates: 1 });
+    const res = await post('/law-links/confirm-bulk', { linkIds: ids });
+    expect(res.body).toEqual({ confirmed: 1, skipped: 3, skippedDetail: SKIP, candidates: 1, failed: false });
+    const rows = Object.fromEntries(linksOf(tenantId, drift.articleIds).map((l) => [l.id, `${l.state}/${l.method ?? '-'}`]));
+    expect([rows[branch], rows[newline], rows[negated], rows[spaced]]).toEqual(['suggested/-', 'suggested/-', 'suggested/-', 'confirmed/bulk']);
+    // 후보는 공백만 달라진 조문에만 생겼다 — 제4조를 더는 인용하지 않는 조문에 제4조 변경의 후보가 생기지 않는다
+    expect(candidatesOf(tenantId).filter((c) => drift.articleIds.includes(c.article)).map((c) => c.article)).toEqual([drift.articleIds[3]]);
+    expect(candidatesOf(tenantId)).toHaveLength(before.candidates + 1);
+    expect(await lawNotes(t.token)).toHaveLength(before.notes + 1);
+
+    // 건너뛴 추천도 사람이 보고 하나씩 확정할 수는 있다
+    const one = await api(`/law-links/${newline}`, { method: 'PATCH', token: t.token, json: { confirmState: 'confirmed' } });
+    expect(one.body).toMatchObject({ confirmState: 'confirmed', confirmMethod: 'single' });
+  });
+
   it('조문 행이 300개를 넘어도 규정의 조문을 모두 훑는다. 추천이 500줄을 넘으면 조문 순서로 500줄만 싣고 truncated 로 알린다 (T-166 검토 반영)', async () => {
     const big = seedPolicy(tenantId, `BIG-${Date.now().toString(36)}`, '큰 규정', Array.from({ length: 301 }, (_, i) => (i === 300 ? `${A.name} 제1조에 따른다.` : '인용이 없는 조문')));
     const started = Date.now();
@@ -322,5 +366,12 @@ describe('T-166 규정 단위 찾기·한꺼번에 확정', () => {
     // 3,001번째 조문은 조문 하나 찾기로 훑을 수 있다
     const last = await post('/law-links/suggest', { articleId: huge.articleIds[3_000] });
     expect(last.body.created.map((l: any) => l.lawArticleId)).toEqual([A.la['2//']]);
+    // 그 추천을 한꺼번에 확정하려면 지금 글로 다시 잰다 — 앞 조문 3,000개가 정한 줄임말까지 읽는 가장 먼 경우다. 걸린 시간을 남긴다
+    const previewStarted = Date.now();
+    const preview = await post('/law-links/confirm-bulk/preview', { linkIds: [last.body.created[0].id] });
+    const previewMs = Date.now() - previewStarted;
+    console.log(`[T-166 응답 시간] 조문 3,001행 규정의 맨 끝 조문 추천 한 건 미리 보기 ${previewMs}ms`);
+    expect(preview.body).toMatchObject({ confirmable: 1, skipped: 0 });
+    expect(previewMs).toBeLessThan(30_000);
   }, 180_000);
 });

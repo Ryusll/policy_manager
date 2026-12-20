@@ -119,17 +119,29 @@ export function candidatesOf(tenantId: string): { article: string; event: string
 
 /**
  * 다른 사람의 긴 트랜잭션 흉내 — psql 세션 하나가 `lockSql` 로 행을 잡고 `seconds` 초 머문다. 기다리지 않고 돌려준다
- * (`race.ts` 의 `sql` 은 끝날 때까지 시험을 세운다). `held()` 는 지금 잡고 머무는 중인가, `done` 은 그 세션이 끝난 때
+ * (`race.ts` 의 `sql` 은 끝날 때까지 시험을 세운다). `holding` 은 그 세션이 행을 잡았을 때 — 세션이 알림(NOTICE)으로 알려 준다.
+ * psql 을 새로 띄워 확인하면 한 번에 0.3~0.9초씩 잡은 시간을 써서, 장비가 바쁘면 뒤 요청이 기다림 한도를 채우기 전에 풀린다.
+ * `held` 가 그렇게 새로 띄워 묻는 옛 길이다 — 잡은 시간이 넉넉한 시험은 이것으로 기다려도 된다. `done` 은 그 세션이 끝난 때
  */
 export function holdRows(name: string, lockSql: string, seconds: number) {
   const app = `t166_${name}`;
   const child = spawn('docker', ['compose', 'exec', '-T', 'postgres', 'sh', '-c', 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q -v ON_ERROR_STOP=1 -f -'], {
-    stdio: ['pipe', 'ignore', 'inherit'],
+    stdio: ['pipe', 'ignore', 'pipe'],
   });
-  child.stdin.end(`BEGIN; SET LOCAL application_name = '${app}'; ${lockSql}; SELECT pg_sleep(${seconds}); COMMIT;`);
+  let log = '';
   const done = new Promise<void>((resolve) => child.on('exit', () => resolve()));
+  const holding = new Promise<void>((resolve, reject) => {
+    child.stderr.on('data', (chunk: Buffer) => {
+      log += String(chunk);
+      if (log.includes(`${app}:held`)) resolve();
+    });
+    void done.then(() => reject(new Error(`${app} 세션이 행을 잡기 전에 끝났다 — ${log.trim().slice(-300)}`)));
+  });
+  // 잡기 전에 끝난 것은 `holding` 을 기다리는 쪽이 받는다 — 기다리는 곳이 없을 때 받는 곳 없는 거부가 되지 않게
+  holding.catch(() => undefined);
+  child.stdin.end(`BEGIN; SET LOCAL application_name = '${app}'; ${lockSql}; DO $held$ BEGIN RAISE NOTICE '${app}:held'; END $held$; SELECT pg_sleep(${seconds}); COMMIT;`);
   const held = () => Number(sql(`SELECT count(*) FROM pg_stat_activity WHERE application_name = '${app}' AND wait_event = 'PgSleep';`)) > 0;
-  return { done, held };
+  return { done, holding, held };
 }
 
 /** 이 사람이 받은 개정 후보 알림 */
