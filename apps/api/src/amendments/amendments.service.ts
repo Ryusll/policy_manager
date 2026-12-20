@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { formatArticleRowHeading, formatJo } from '../common/article-label';
 import { parseDateOnly, toDateOnlyString, todayDateOnly } from '../common/date-only';
 import { parseRevisionNotifyFromMetadata } from '../notifications/revision-notify.types';
+import { revisionNotifyRecipients } from '../notifications/revision-recipients';
 import { AS_OF_VERSION_ORDER, asOfState, asOfVersionWhere } from '../common/as-of';
 import { impactReferenceDate } from '../law-changes/law-impact';
 import { tenantsReached } from '../law-changes/law-link-reach';
@@ -33,8 +34,8 @@ import {
 } from '../law-changes/law-changes.service';
 import { diffLawText } from './amendment-text';
 import { generateRuleCandidate, RULES, RULESET_VERSION, TEMPLATES } from './amendment-rules';
-import { articlesWithCandidates, capConfidence, PARENT_LINK_FLAG } from './amendment-reach';
-import { amendmentRecipients } from './amendment-notify';
+import { articlesWithCandidates, CANDIDATE_BRIEF_SELECT, capConfidence, existingCandidates, PARENT_LINK_FLAG } from './amendment-reach';
+import { addCreated, notifyVersionCandidates, pendingEventGroups, type CreatedByTenant, type PendingRow } from './amendment-version-notice';
 import { markProcessed } from './law-change-headsup';
 import type { CandidateOrigin } from './amendment-catchup-rules';
 import { CANDIDATE_SELECT, currentState, presentCandidate } from './amendment-present';
@@ -168,7 +169,8 @@ export type GenerateResult = {
  *
  * 만드는 길은 둘이다(코덱스 자문 결정 1):
  * - 자동 — 법령 동기화가 끝날 때 아직 처리하지 않은 이벤트(`amendmentsProcessedAt` null)를 회사별로
- *   처리하고, 새로 만든 후보가 있으면 그 회사의 검토 권한자(관리자·편집자)에게 알린다
+ *   처리하고, 새로 만든 후보가 있으면 그 규정의 '개정 알림 팀·개인' 가운데 검토 권한자(관리자·편집자)에게 법령 판마다
+ *   한 번 알린다. 지정이 없거나 걸러서 남는 사람이 없는 규정은 관리자·편집자 전원이 받는다(T-159)
  * - 수동 — 법령 화면의 "개정 후보 만들기". 연결을 나중에 확정했거나 시행일을 보정한 뒤에 쓴다
  */
 @Injectable()
@@ -190,7 +192,6 @@ export class AmendmentsService {
       asOf?: string;
       plannedEffectiveDate?: string;
       userId: string | null;
-      notify?: boolean;
       articleId?: string;
       onlyNew?: boolean;
       articleIds?: string[];
@@ -261,15 +262,14 @@ export class AmendmentsService {
     // 조문 id 순으로 넣는다(T-131) — FK 확인이 조문을 id 순으로 잡아, 조문을 id 순으로 잡고 지우는 규정·장 삭제와 엇갈리지 않게
     rows.sort((a, b) => (a.articleId < b.articleId ? -1 : a.articleId > b.articleId ? 1 : 0));
 
-    const created = await this.prisma.$transaction(async (tx) => {
+    const { created, existing } = await this.prisma.$transaction(async (tx) => {
       // ON CONFLICT DO NOTHING RETURNING — 자동 생성과 버튼이 겹쳐도, 다시 눌러도 같은 후보는 하나다.
       // 돌려받는 것은 이번에 실제로 만든 행뿐이라 알림·감사 기록이 두 번 남지 않는다
-      const made = await tx.amendmentCandidate.createManyAndReturn({
-        data: rows,
-        skipDuplicates: true,
-        select: { id: true, articleId: true, baseVersionId: true, confidence: true, reviewFlags: true },
-      });
-      if (!made.length) return made;
+      const made = await tx.amendmentCandidate.createManyAndReturn({ data: rows, skipDuplicates: true, select: CANDIDATE_BRIEF_SELECT });
+      // 넣지 못한 행의 이미 있던 후보도 이 트랜잭션에서 읽는다(T-159) — 이 함수가 던질 때는 저장한 것이 없어야, 부른 쪽이 그 변경을
+      // 실패로 남기고 다음 실행에서 새로 만들어 알린다. 커밋 뒤에 읽다 던지면 후보는 있는데 알림은 영영 없다
+      const existing = await existingCandidates(tx, tenantId, event.id, rows, made);
+      if (!made.length) return { created: made, existing };
 
       // 생성본을 판 1 로 남긴다(T-107) — 판 테이블은 생성본부터 모든 판을 갖는다
       const rowOf = (m: { articleId: string; baseVersionId: string }) =>
@@ -315,32 +315,10 @@ export class AmendmentsService {
           },
         },
       });
-      if (opts.notify) await this.notify(tx, tenantId, event, made);
-      return made;
+      return { created: made, existing };
     });
 
-    result.created = created;
-    const createdArticles = new Set(created.map((c) => c.articleId));
-    const notCreated = rows.filter((r) => !createdArticles.has(r.articleId));
-    if (notCreated.length) {
-      result.existing = await this.prisma.amendmentCandidate.findMany({
-        where: {
-          tenantId,
-          changeEventId: event.id,
-          generationMethod: 'rule',
-          variant: RULESET_VERSION,
-          OR: notCreated.map((r) => ({
-            articleId: r.articleId,
-            baseVersionId: r.baseVersionId,
-            baseFingerprint: r.baseFingerprint,
-            plannedEffectiveDate: r.plannedEffectiveDate,
-            variableFingerprint: r.variableFingerprint,
-          })),
-        },
-        select: { id: true, articleId: true, baseVersionId: true, confidence: true, reviewFlags: true },
-      });
-    }
-    return result;
+    return { ...result, created, existing };
   }
 
   /**
@@ -349,27 +327,44 @@ export class AmendmentsService {
    * 다시 처리한다(이 변경으로 이미 후보가 있는 조문은 건너뛰므로 알림도 다시 가지 않는다 — onlyNew, T-148).
    * 성공으로 끝난 이벤트는 처리 표시를 찍으면서, 추천 연결이나 법령 언급이 걸린 회사에 '확인 필요' 알림을 회사·판마다
    * 한 번 보낸다(T-240) — 표시와 알림은 law-change-headsup.ts 의 markProcessed 가 한 트랜잭션으로 한다.
+   *
+   * 후보 알림은 법령 판마다 한 번이다(T-159) — 이벤트를 판으로 묶어 돌고, 판 하나를 다 돈 뒤 회사마다 새로 만든 후보를 모아
+   * 규정의 '개정 알림 팀·개인'에게 알린다(amendment-version-notice.ts). 알림을 쓴 다음에 처리 표시를 찍는다. 상한은 판을
+   * 중간에서 자르지 않는다 — 판이 상한보다 커도 처리 전 변경이 1,000개 이하면 끝까지 처리한다(VERSION_FILL_MAX. 그보다 큰
+   * 판만 실행마다 나뉜다). 그래서 요약의 events 가 상한보다 클 수 있다.
+   * 판을 도는 중에는 멈추지 않는다: 회사 찾기든 회사별 생성이든 던지면 그 변경만 실패로 세고 잇는다. 여기서 멈추면 그 판에서
+   * 이미 만든 후보의 알림이 영영 가지 않는다(다음 실행은 새로 만든 후보가 없다).
+   *
+   * 요약의 실패는 둘로 가른다. failed 는 다음 실행이 다시 처리하는 것(후보 생성·회사 찾기, 처리 표시·확인 알림)이고,
+   * noticeFailed 는 후보 알림을 두 번 다 쓰지 못한 수다(회사·판마다 1) — 이것은 다시 가지 않는다. tenants 는 새 후보가 생긴 회사 수.
    */
   async processPendingEvents(limit = 100) {
-    const events = await this.prisma.lawChangeEvent.findMany({
-      where: { amendmentsProcessedAt: null },
-      // 같은 판의 변경은 화면 순서로 — 확인 알림을 보내는 자리인 판의 첫 변경이 그 판에서 먼저 처리된다
-      orderBy: [{ detectedAt: 'asc' }, { nodeKey: 'asc' }],
-      take: limit,
-      select: { id: true, lawArticleId: true, lawVersionId: true },
-    });
-    const summary = { events: events.length, tenants: 0, created: 0, failed: 0, headsUps: 0 };
-    for (const e of events) {
-      let ok = true;
-      if (e.lawArticleId) {
-        // 회사 경계를 넘는 조회지만 사용자에게 돌려주지 않는 시스템 처리다 — 바뀐 조항과 그 위 조항에 확정 연결이 닿는
-        // 회사(T-148). 회사별 생성은 generateForEvent 가 그 회사 조건으로 다시 하고, 이미 후보가 있는 조문은 건너뛴다
-        for (const tenantId of await tenantsReached(this.prisma, e.lawArticleId)) {
+    const groups = await pendingEventGroups(this.prisma, limit);
+    const summary = { events: groups.reduce((n, g) => n + g.length, 0), tenants: 0, created: 0, failed: 0, noticeFailed: 0, headsUps: 0 };
+    // 새 후보가 생긴 회사 — 요약의 회사 수는 회사를 한 번씩 센다(변경마다 세면 조항 30개가 바뀐 판에서 한 회사가 30곳이 된다)
+    const tenants = new Set<string>();
+    for (const group of groups) {
+      const made: CreatedByTenant = new Map();
+      const done: PendingRow[] = [];
+      for (const e of group) {
+        let ok = true;
+        let tenantIds: string[] = [];
+        try {
+          // 회사 경계를 넘는 조회지만 사용자에게 돌려주지 않는 시스템 처리다 — 바뀐 조항과 그 위 조항에 확정 연결이 닿는
+          // 회사(T-148). 회사별 생성은 generateForEvent 가 그 회사 조건으로 다시 하고, 이미 후보가 있는 조문은 건너뛴다
+          if (e.lawArticleId) tenantIds = await tenantsReached(this.prisma, e.lawArticleId);
+        } catch (err) {
+          ok = false;
+          summary.failed++;
+          this.log.warn(`개정 후보 자동 생성 실패 — event ${e.id}, 회사 찾기: ${(err as Error)?.message ?? err}`);
+        }
+        for (const tenantId of tenantIds) {
           try {
-            const r = await this.generateForEvent(tenantId, e.id, { userId: null, notify: true, onlyNew: true });
+            const r = await this.generateForEvent(tenantId, e.id, { userId: null, onlyNew: true });
             if (r.created.length) {
-              summary.tenants++;
+              tenants.add(tenantId);
               summary.created += r.created.length;
+              addCreated(made, tenantId, e.id, r.created);
             }
           } catch (err) {
             ok = false;
@@ -377,8 +372,12 @@ export class AmendmentsService {
             this.log.warn(`개정 후보 자동 생성 실패 — event ${e.id}, tenant ${tenantId}: ${(err as Error)?.message ?? err}`);
           }
         }
+        if (ok) done.push(e);
       }
-      if (ok) {
+      // 후보는 이미 저장됐다 — 알림을 못 써도 후보는 목록·배너·배지에 보인다. 다음 실행은 새로 만든 후보가 없어 다시 보내지
+      // 못하므로, 다시 처리되는 실패(failed)와 섞지 않고 따로 센다
+      summary.noticeFailed += await notifyVersionCandidates(this.prisma, made, this.log);
+      for (const e of done) {
         try {
           summary.headsUps += await markProcessed(this.prisma, e);
         } catch (err) {
@@ -388,7 +387,7 @@ export class AmendmentsService {
         }
       }
     }
-    return summary;
+    return { ...summary, tenants: tenants.size };
   }
 
   /** 대시보드 법령 개정 배너(T-158) — 읽기만 한다 */
@@ -1078,32 +1077,22 @@ export class AmendmentsService {
       });
     }
 
-    // 승인이면 규정에 지정한 개정 알림 수신자에게 — 일반 조문 승인과 같은 대상(revisionNotify)
+    // 승인이면 규정에 지정한 개정 알림 수신자에게 — 일반 조문 승인과 같은 대상(revisionNotify)이고 같은 함수로 읽는다(T-159).
+    // 역할은 거르지 않는다: 시행 알림은 직원도 받는다(후보 생성 알림만 관리자·편집자로 거른다)
     if (d.kind === 'approved') {
-      const cfg = parseRevisionNotifyFromMetadata(policy.metadata);
-      if (cfg.enabled) {
-        const ids = new Set<string>(cfg.userIds);
-        if (cfg.groupIds.length) {
-          const members = await tx.notificationGroupMember.findMany({
-            where: { groupId: { in: cfg.groupIds }, group: { tenantId } },
-            select: { userId: true },
-          });
-          members.forEach((m) => ids.add(m.userId));
-        }
-        for (const uid of await inTenant([...ids])) {
-          if (notified.has(uid)) continue;
-          notified.add(uid);
-          rows.push({
-            tenantId,
-            userId: uid,
-            kind: 'policy_revision',
-            title: future ? `[개정 발행 · ${E} 시행 예정] ${policy.title}` : `[개정 시행] ${policy.title}`,
-            body: [`규정: ${policy.code} · ${policy.title}`, `조문: ${articleLabel}`, `개정 사유: ${d.note}`, `법령 개정 반영: ${lawLabel}`].join('\n'),
-            policyId: policy.id,
-            articleId: cand.articleId,
-            versionId: d.versionId,
-          });
-        }
+      for (const uid of await revisionNotifyRecipients(tx, tenantId, parseRevisionNotifyFromMetadata(policy.metadata))) {
+        if (notified.has(uid)) continue;
+        notified.add(uid);
+        rows.push({
+          tenantId,
+          userId: uid,
+          kind: 'policy_revision',
+          title: future ? `[개정 발행 · ${E} 시행 예정] ${policy.title}` : `[개정 시행] ${policy.title}`,
+          body: [`규정: ${policy.code} · ${policy.title}`, `조문: ${articleLabel}`, `개정 사유: ${d.note}`, `법령 개정 반영: ${lawLabel}`].join('\n'),
+          policyId: policy.id,
+          articleId: cand.articleId,
+          versionId: d.versionId,
+        });
       }
     }
     if (rows.length) await tx.userNotification.createMany({ data: rows });
@@ -1591,37 +1580,6 @@ export class AmendmentsService {
       variableFingerprint: variableFingerprint(variableEntries),
       createdBy: userId,
     };
-  }
-
-  /** 회사·이벤트마다 알림 하나 — 검토 권한자(관리자·편집자)에게 */
-  private async notify(
-    tx: Prisma.TransactionClient,
-    tenantId: string,
-    event: SourceEvent,
-    made: Array<{ reviewFlags: string[] }>,
-  ) {
-    const users = await amendmentRecipients(tx, tenantId);
-    if (!users.length) return;
-    const label = event.lawArticle?.label ?? labelFromNodeKey(event.nodeKey);
-    const manual = made.filter((m) => m.reviewFlags.includes('manual_draft_required')).length;
-    const body = [
-      `우리 조문 ${made.length}곳에 개정 후보를 만들었습니다.`,
-      manual ? `그중 ${manual}곳은 규칙으로 고칠 수 없어 직접 작성해야 합니다.` : null,
-      event.lawEffectiveDate ? `법령 시행일 ${toDateOnlyString(event.lawEffectiveDate)}` : null,
-      '검토하고 승인해야 우리 규정에 반영됩니다.',
-    ]
-      .filter(Boolean)
-      .join('\n');
-    await tx.userNotification.createMany({
-      data: users.map((userId) => ({
-        tenantId,
-        userId,
-        kind: 'law_amendment',
-        title: `[법령 개정] ${event.law.lawName} ${label}`,
-        body,
-        link: `/laws/${event.lawId}?change=${event.id}`,
-      })),
-    });
   }
 }
 

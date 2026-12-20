@@ -37,6 +37,12 @@ export function promulgation(law: Pick<ReasonLaw, 'lawType' | 'promulgationNo' |
     .join(', ');
 }
 
+/** 판 기록(LawVersion)으로 같은 표기를 — 확인 알림(T-240)과 개정 후보 알림(T-159)의 본문이 함께 쓴다 */
+export function versionPromulgation(v: { lawType: string | null; promulgationNo: string | null; promulgatedDate: Date | null; effectiveDate: Date | null }): string {
+  const day = (d: Date | null) => (d ? toDateOnlyString(d) : null);
+  return promulgation({ lawType: v.lawType, promulgationNo: v.promulgationNo, promulgatedDate: day(v.promulgatedDate), lawEffectiveDate: day(v.effectiveDate) });
+}
+
 /** 법령 인용 — "「법」 조항 개정(법률 제N호, 공포, 시행)". 시행일은 개정법의 시행일이다(인용 관례) */
 export function lawCitation(law: ReasonLaw): string {
   const p = promulgation(law);

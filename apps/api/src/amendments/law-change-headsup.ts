@@ -1,10 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../common/prisma/prisma.service';
 import { ARTICLE_ORDER, formatArticleRowHeading } from '../common/article-label';
-import { toDateOnlyString } from '../common/date-only';
 import { groupImpactArticles, reachOfEvents, tenantsLinkedTo } from '../law-changes/law-link-reach';
-import { amendmentRecipients } from './amendment-notify';
-import { promulgation } from './amendment-reason';
+import { amendmentRecipients } from './amendment-recipients';
+import { versionPromulgation } from './amendment-reason';
 import { HEADSUP_NAMED, headsUpNotice, headsUpTarget } from './law-change-headsup-rules';
 
 /**
@@ -30,9 +29,9 @@ export type PendingEvent = { id: string; lawVersionId: string | null };
 
 /**
  * 판 안의 순서 — 법령 화면의 변경 목록과 같다. (판, nodeKey)가 유일이라 이것 하나로 순서가 정해지고, 판의 이벤트는
- * 한 트랜잭션에서 함께 생기므로 '첫 변경'은 판이 반영된 뒤 바뀌지 않는다
+ * 한 트랜잭션에서 함께 생기므로 '첫 변경'은 판이 반영된 뒤 바뀌지 않는다. 처리할 변경을 읽는 순서(amendment-version-notice.ts)도 이것을 쓴다
  */
-const VERSION_ORDER = { nodeKey: 'asc' } satisfies Prisma.LawChangeEventOrderByWithRelationInput;
+export const VERSION_ORDER = { nodeKey: 'asc' } satisfies Prisma.LawChangeEventOrderByWithRelationInput;
 
 /** 처리 표시와 알림 쓰기 두 문장뿐이지만, 같은 이벤트를 쥔 다른 실행을 기다릴 수 있어 기본 5초보다 넉넉히 둔다 */
 const MARK_TX = { maxWait: 10_000, timeout: 30_000 };
@@ -80,13 +79,7 @@ export async function planHeadsUp(prisma: PrismaService, event: PendingEvent): P
   const mentioning = await prisma.lawMention.findMany({ where: { lawId }, select: { tenantId: true }, distinct: ['tenantId'] });
   const tenantIds = [...new Set([...(await tenantsLinkedTo(prisma, reachIds, 'suggested')), ...mentioning.map((m) => m.tenantId)])].sort();
 
-  const day = (d: Date | null) => (d ? toDateOnlyString(d) : null);
-  const versionText = promulgation({
-    lawType: version.lawType,
-    promulgationNo: version.promulgationNo,
-    promulgatedDate: day(version.promulgatedDate),
-    lawEffectiveDate: day(version.effectiveDate),
-  });
+  const versionText = versionPromulgation(version);
 
   const plan = nothing();
   for (const tenantId of tenantIds) {
@@ -96,7 +89,7 @@ export async function planHeadsUp(prisma: PrismaService, event: PendingEvent): P
     const mentioned = await prisma.lawMention.findMany({ where: ourMentions(tenantId, lawId), select: { articleId: true } });
     const target = headsUpTarget({ eventIds, reachedOf, mentionArticleIds: mentioned.map((m) => m.articleId) });
     if (!target) continue;
-    // 받는 사람 규칙은 개정 후보 알림과 같은 함수 하나다(관리자·편집자 — 열람자는 받지 않는다)
+    // 받는 사람은 관리자·편집자 전원이다(열람자는 받지 않는다). 규정의 '개정 알림 팀·개인'으로 거르는 것은 후보 생성 알림뿐이다(T-159)
     const users = await amendmentRecipients(prisma, tenantId);
     if (!users.length) continue;
     const notice = headsUpNotice({

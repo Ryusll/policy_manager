@@ -8,6 +8,7 @@ import { closestPerArticle } from '../laws/law-node-key';
 import { AmendmentsService } from './amendments.service';
 import { articlesWithCandidates } from './amendment-reach';
 import { notifyBundle, notifyFailure } from './amendment-notify';
+import { NOTICE_FAILED, writeTwice, type MadeCandidate } from './amendment-notice-rules';
 import {
   catchupReason,
   inCatchupWindow,
@@ -47,7 +48,8 @@ function traceOf(confirmedBy: string | undefined, linkIds: string[] | undefined)
  * - 배포 때 한 번 — 그 전에 놓친 것(㉠·㉡)을 `catchupTargets` 로 찾고 `generate` 로 만든다(명령 `amendment-catchup.cli.ts`).
  *
  * 둘 다 `generateForEvent` 를 조문 목록으로 걸러 부른다 — 영향 판정·기준 본문·중복 막기·감사 기록은 자동 생성과 같다.
- * 알림만 다르다: 변경마다 보내지 않고 회사에 하나로 묶어 개정 후보 목록(/amendments)으로 보낸다.
+ * 알림만 다르다: 법령 판마다 보내지 않고 확정·일괄 처리 한 번에 만든 것을 하나로 묶어 개정 후보 목록(/amendments)으로 보낸다.
+ * 받는 사람 규칙은 자동 생성과 같다 — 후보가 든 규정의 '개정 알림 팀·개인'(T-159).
  */
 @Injectable()
 export class AmendmentCatchupService {
@@ -130,13 +132,16 @@ export class AmendmentCatchupService {
   /**
    * 회사 하나의 (변경, 조문) 묶음을 만든다 — 이미 후보가 있는 조문은 건너뛰고(onlyNew), 알림 없이 만든 뒤 회사에 하나로 알린다.
    * plan 이면 쓰지 않고 만들 조문만 센다(일괄 처리 --plan — 실행과 같은 길이라 수가 어긋나지 않는다).
-   * 변경 하나가 실패해도 나머지는 만들고, 알림을 못 써도 멈추지 않는다 — 실패한 변경 id 와 알림 실패를 돌려준다(부른 쪽이 알린다)
+   * 변경 하나가 실패해도 나머지는 만들고, 알림을 못 써도 멈추지 않는다 — 실패한 변경 id 와 알림 실패를 돌려준다(부른 쪽이 알린다).
+   * 알림 쓰기는 실패하면 그 자리에서 한 번 더 한다(동기화 끝의 판 알림과 같은 방법 — writeTwice). 두 번 다 실패해야 알림 실패다
    */
   async generate(tenantId: string, work: CatchupWork[], opts: GenerateOptions): Promise<GenerateSummary> {
     let events = 0;
     let created = 0;
     const articles = new Set<string>();
     const failed: string[] = [];
+    // 알림에 넘길 것 — 어느 변경으로 어느 조문에 만들었나. 받는 사람이 규정마다 달라 수만으로는 나눌 수 없다(T-159)
+    const pairs: MadeCandidate[] = [];
     for (const w of work) {
       if (!w.articleIds.length) continue;
       try {
@@ -154,6 +159,7 @@ export class AmendmentCatchupService {
         events++;
         created += made.length;
         for (const a of made) articles.add(a);
+        for (const articleId of made) pairs.push({ eventId: w.eventId, articleId });
       } catch (err) {
         failed.push(w.eventId);
         this.log.warn(`개정 후보 생성 실패(${opts.origin}) — event ${w.eventId}, tenant ${tenantId}: ${errorText(err)}`);
@@ -162,10 +168,13 @@ export class AmendmentCatchupService {
     let notifyFailed = false;
     if (!opts.plan && created) {
       try {
-        await notifyBundle(this.prisma, tenantId, { events, articles: articles.size, created, origin: opts.origin });
+        await writeTwice(
+          () => notifyBundle(this.prisma, tenantId, { made: pairs, origin: opts.origin }),
+          (first) => this.log.warn(`개정 후보 알림 쓰기 실패(${opts.origin}) — 한 번 더 써 본다 · tenant ${tenantId}: ${errorText(first)}`),
+        );
       } catch (err) {
         notifyFailed = true;
-        this.log.error(`개정 후보 알림 실패(${opts.origin}) — 후보 ${created}건은 만들었다 · tenant ${tenantId}: ${errorText(err)}`);
+        this.log.error(`${NOTICE_FAILED}(${opts.origin}) — 후보 ${created}건은 만들었다 · tenant ${tenantId}: ${errorText(err)}`);
       }
     }
     return { events, articles: articles.size, created, failed, notifyFailed };

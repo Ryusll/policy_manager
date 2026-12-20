@@ -16,6 +16,7 @@
  */
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
+import { amendmentsLine } from '../amendments/amendment-sync-report';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { LawGoKrService } from '../lawgokr/lawgokr.service';
 import { LawSyncService } from './law-sync.service';
@@ -126,15 +127,8 @@ async function main(): Promise<number> {
       `[law-sync] ${run.status} — 확인 ${run.checkedCount} · 새 판 ${run.changedCount} · ` +
         `변경 이벤트 ${run.eventCount} · 실패 ${run.failedCount} (run ${run.id})`,
     );
-    if (run.amendments) {
-      const a = run.amendments;
-      console.log(
-        `[law-sync] 개정 후보 — 이벤트 ${a.events}건 처리 · 새 후보 ${a.created}건(회사 ${a.tenants}곳)` +
-          // 확정 연결이 없어 후보가 0건인 실행에서도 '확인 필요' 알림(T-240)이 갔는지 보이게 늘 찍는다
-          ` · 확인 필요 알림 ${a.headsUps}건(회사·판마다 1건)` +
-          (a.failed ? ` · 실패 ${a.failed}건(다음 실행에서 다시 처리)` : ''),
-      );
-    }
+    // 실패 꼬리는 다시 처리되는 실패와 다시 가지 않는 후보 알림 실패를 갈라 말한다(T-159 — amendment-sync-report.ts)
+    if (run.amendments) console.log(amendmentsLine(run.amendments));
     const results = (run.results ?? []) as { outcome: string; lawName: string; error?: string; note?: string; versions?: { label: string; events: number }[] }[];
     for (const r of results) {
       if (r.versions?.length) console.log(`  ${r.lawName}: 판 ${r.versions.map((v) => `${v.label} ${v.events}건`).join(' → ')}`);

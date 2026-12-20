@@ -300,13 +300,13 @@ describe('동기화 끝의 이벤트 처리가 부르는 모양 (T-240)', () => 
     const { svc, generate, notifications } = service(data);
     generate.mockResolvedValue(made);
     const summary = await svc.processPendingEvents();
-    expect(summary).toEqual({ events: 3, tenants: 2, created: 2, failed: 0, headsUps: 4 });
+    expect(summary).toEqual({ events: 3, tenants: 2, created: 2, failed: 0, noticeFailed: 0, headsUps: 4 });
     // 확정 연결은 제2조(e2)에만 있다 — 추천·언급뿐인 회사(S·M·B)로는 후보 생성을 부르지 않는다
     expect(generate.mock.calls.map(([tenantId, eventId]) => `${tenantId}|${eventId}`).sort()).toEqual(['C|e2', 'D|e2']);
     expect(notifications.map((n) => n.userId).sort()).toEqual(['B-admin', 'C-admin', 'M-admin', 'S-admin', 'S-editor']);
     expect(data.events.every((e) => e.amendmentsProcessedAt)).toBe(true);
     // 다시 돌려도(동기화 재실행) 처리할 이벤트가 없어 더 가지 않는다
-    expect(await svc.processPendingEvents()).toEqual({ events: 0, tenants: 0, created: 0, failed: 0, headsUps: 0 });
+    expect(await svc.processPendingEvents()).toEqual({ events: 0, tenants: 0, created: 0, failed: 0, noticeFailed: 0, headsUps: 0 });
     expect(notifications).toHaveLength(5);
   });
 
@@ -342,16 +342,20 @@ describe('동기화 끝의 이벤트 처리가 부르는 모양 (T-240)', () => 
     expect(notifications).toHaveLength(5);
   });
 
-  it('한 번에 다 처리하지 못해도(상한) 판의 첫 변경이 그 판에서 먼저 처리된다 — 감지 시각이 같은 변경은 화면 순서(nodeKey)로 (검토 반영)', async () => {
+  it('상한에 걸려도 판의 첫 변경이 그 판에서 먼저 처리된다 — 감지 시각이 같은 변경은 화면 순서(nodeKey)로 (검토 반영)', async () => {
     // seed 의 변경 셋은 감지 시각이 같고, 넣은 순서는 제60조제1항 · 제1조 · 제2조다
     const data = seed();
-    const { svc, generate, notifications } = service(data);
+    const { svc, generate, notifications, prisma } = service(data);
     generate.mockResolvedValue(made);
-    const processed = () => data.events.filter((e) => e.amendmentsProcessedAt).map((e) => e.id).sort();
-    expect(await svc.processPendingEvents(1)).toMatchObject({ events: 1, headsUps: 4 });
-    expect(processed()).toEqual(['e1']);
-    expect(await svc.processPendingEvents(1)).toMatchObject({ events: 1, headsUps: 0 });
-    expect(processed()).toEqual(['e1', 'e2']);
+    // 처리 표시를 찍은 순서로 본다. 상한은 판을 중간에서 가르지 않는다(T-159 — 후보 알림이 판마다 한 번이 되도록 상한에 잘린 판의
+    // 남은 변경까지 처리한다). 전에는 상한 1 로 실행마다 변경 하나씩 처리되는 것으로 이 순서를 확인했다
+    const events = (prisma as unknown as { lawChangeEvent: { updateMany: (a: { where: { id: string } }) => Promise<unknown> } }).lawChangeEvent;
+    const mark = events.updateMany;
+    const marked: string[] = [];
+    events.updateMany = (a) => (marked.push(a.where.id), mark(a));
+    expect(await svc.processPendingEvents(1)).toMatchObject({ events: 3, headsUps: 4 });
+    expect(marked).toEqual(['e1', 'e2', 'e601']);
+    expect(await svc.processPendingEvents(1)).toMatchObject({ events: 0, headsUps: 0 });
     expect(notifications).toHaveLength(5);
   });
 });

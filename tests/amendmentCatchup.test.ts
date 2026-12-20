@@ -228,10 +228,21 @@ describe('연결을 확정할 때만 후보를 만든다 — 법령 관계 수�
 });
 
 describe('회사 하나의 묶음을 만든다 — 알림 하나, 실패는 돌려준다 (T-149)', () => {
-  const fakePrisma = (users: string[]) => ({
-    user: { findMany: vi.fn(() => Promise.resolve(users.map((id) => ({ id })))) },
-    userNotification: { createMany: vi.fn(({ data }: { data: unknown[] }) => Promise.resolve({ count: data.length })) },
-  });
+  // 묶음 알림은 받는 사람을 후보의 규정에서 읽고 한 트랜잭션에 쓴다(T-159). 여기 조문은 모두 알림 설정이 없는 규정 하나에 있어
+  // 받는 사람이 전과 같다(관리자·편집자 전원) — 규정마다 달라지는 것은 tests/amendmentRecipients.test.ts 가 본다
+  const fakePrisma = (users: string[]) => {
+    const db = {
+      article: {
+        findMany: vi.fn(({ where }: { where: { id: { in: string[] } } }) =>
+          Promise.resolve(where.id.in.map((id) => ({ id, chapter: { policy: { id: 'p1', title: '취업규칙', metadata: null } } }))),
+        ),
+      },
+      user: { findMany: vi.fn(() => Promise.resolve(users.map((id) => ({ id })))) },
+      userNotification: { createMany: vi.fn(({ data }: { data: unknown[] }) => Promise.resolve({ count: data.length })) },
+      $transaction: (work: (tx: unknown) => Promise<unknown>) => work(db),
+    };
+    return db;
+  };
   type Opts = { articleIds?: string[]; plan?: boolean; onlyNew?: boolean; origin?: string; notify?: boolean; userId: string | null };
   const fakeAmendments = (made: Record<string, string[]>, fail: string[] = []) => ({
     generateForEvent: vi.fn((_tenantId: string, eventId: string, opts: Opts) => {
@@ -262,6 +273,8 @@ describe('회사 하나의 묶음을 만든다 — 알림 하나, 실패는 돌�
     const rows = prisma.userNotification.createMany.mock.calls[0][0].data as Array<{ userId: string; link: string; kind: string; tenantId: string }>;
     expect(rows.map((x) => x.userId)).toEqual(['admin', 'editor']);
     expect(rows[0]).toMatchObject({ tenantId: 't1', kind: 'law_amendment', link: '/amendments' });
+    // 만든 것(변경 2건, 조문 2곳, 후보 3건)이 수만이 아니라 (변경, 조문) 짝으로 알림까지 간다 — 받는 사람마다 자기 몫을 센다(T-159)
+    expect(rows[0]).toMatchObject({ title: '[법령 개정] 개정 후보 3건', body: expect.stringContaining('조문 2곳에 개정 후보 3건') });
   });
 
   it('세기만 하면(plan) 알림이 없고 만들 조문을 센다. 만든 것이 없으면 알림도 없다', async () => {

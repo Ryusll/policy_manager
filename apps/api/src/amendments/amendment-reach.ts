@@ -1,5 +1,6 @@
+import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../common/prisma/prisma.service';
-import type { ConfidenceLevel } from './amendment-rules';
+import { RULESET_VERSION, type ConfidenceLevel } from './amendment-rules';
 
 /**
  * 법령 변경이 닿는 조문의 개정 후보 규칙 (T-148).
@@ -36,4 +37,43 @@ export async function articlesWithCandidates(
     distinct: ['articleId'],
   });
   return new Set(rows.map((r) => r.articleId));
+}
+
+/** 생성 응답(created·existing)에 싣는 후보의 칸 */
+export const CANDIDATE_BRIEF_SELECT = { id: true, articleId: true, baseVersionId: true, confidence: true, reviewFlags: true } satisfies Prisma.AmendmentCandidateSelect;
+
+/**
+ * 넣으려던 행 가운데 같은 후보가 이미 있어 넣지 못한 것(ON CONFLICT DO NOTHING)의 그 이미 있던 후보 — 응답에 싣는다.
+ * 넣지 못한 행이 없으면 읽지 않는다.
+ *
+ * 후보를 넣는 트랜잭션 안에서 부른다(T-159). 커밋한 뒤에 읽다가 던지면 부른 쪽에는 실패로 보이는데 후보는 저장돼 있다 — 동기화 끝
+ * 처리와 따라잡기는 그 변경을 실패로 세고 방금 만든 후보를 알림에 넣지 못하며, 다음 실행도 이미 후보가 있는 조문을 건너뛰어
+ * (articlesWithCandidates) 그 알림을 되살리지 못한다. 트랜잭션 안에서 던지면 저장까지 되돌려져, 다음 실행이 새로 만들고 알린다.
+ */
+export async function existingCandidates(
+  db: Pick<Prisma.TransactionClient, 'amendmentCandidate'>,
+  tenantId: string,
+  changeEventId: string,
+  rows: Prisma.AmendmentCandidateCreateManyInput[],
+  made: Array<{ articleId: string }>,
+) {
+  const createdArticles = new Set(made.map((c) => c.articleId));
+  const notCreated = rows.filter((r) => !createdArticles.has(r.articleId));
+  if (!notCreated.length) return [];
+  return db.amendmentCandidate.findMany({
+    where: {
+      tenantId,
+      changeEventId,
+      generationMethod: 'rule',
+      variant: RULESET_VERSION,
+      OR: notCreated.map((r) => ({
+        articleId: r.articleId,
+        baseVersionId: r.baseVersionId,
+        baseFingerprint: r.baseFingerprint,
+        plannedEffectiveDate: r.plannedEffectiveDate,
+        variableFingerprint: r.variableFingerprint,
+      })),
+    },
+    select: CANDIDATE_BRIEF_SELECT,
+  });
 }

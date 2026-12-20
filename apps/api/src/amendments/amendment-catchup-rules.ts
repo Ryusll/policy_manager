@@ -96,7 +96,10 @@ export function deleteInvalidLinksSql(ids: string[]): string | null {
 /** 후보를 만든 까닭 — 감사 기록 details.origin 과 알림 문구 */
 export type CandidateOrigin = 'link_confirm' | 'catchup';
 
-/** 회사마다 알림 하나 — 개정 후보 목록으로 보낸다(판 단위 묶음 T-159 와 별개). 후보는 초안일 뿐이라 '반영'은 승인 뒤의 일로만 쓴다 */
+/**
+ * 확정·일괄 처리 한 번에 만든 것을 알림 하나로 — 개정 후보 목록으로 보낸다(동기화 끝의 판 단위 알림과 별개). 받는 사람마다 한 건이고
+ * 수는 그 사람 몫이다(T-159, amendment-notify.ts 의 notifyBundle). 후보는 초안일 뿐이라 '반영'은 승인 뒤의 일로만 쓴다
+ */
 export function bundleNotice(n: { events: number; articles: number; created: number; origin: CandidateOrigin }) {
   const span = `최근 ${CATCHUP_WINDOW_DAYS}일 안에 시행됐거나 앞으로 시행될 법령 개정 ${n.events}건`;
   const made =

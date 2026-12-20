@@ -5,29 +5,15 @@ import {
   parseRevisionNotifyFromMetadata,
   PolicyRevisionNotifyConfig,
 } from './revision-notify.types';
+import { revisionNotifyRecipients } from './revision-recipients';
 
 @Injectable()
 export class RevisionNotifyService {
   constructor(private prisma: PrismaService) {}
 
-  async resolveRecipientIds(tenantId: string, cfg: PolicyRevisionNotifyConfig): Promise<string[]> {
-    if (!cfg.enabled) return [];
-    const ids = new Set<string>(cfg.userIds || []);
-    if (cfg.groupIds?.length) {
-      const members = await this.prisma.notificationGroupMember.findMany({
-        where: {
-          groupId: { in: cfg.groupIds },
-          group: { tenantId },
-        },
-        select: { userId: true },
-      });
-      for (const m of members) ids.add(m.userId);
-    }
-    const users = await this.prisma.user.findMany({
-      where: { tenantId, id: { in: [...ids] } },
-      select: { id: true },
-    });
-    return users.map((u) => u.id);
+  /** 받는 사람 계산은 개정 후보 승인·생성 알림과 같은 함수다(T-159). 역할은 거르지 않는다 — 시행·철회 알림은 직원도 받는다 */
+  resolveRecipientIds(tenantId: string, cfg: PolicyRevisionNotifyConfig): Promise<string[]> {
+    return revisionNotifyRecipients(this.prisma, tenantId, cfg);
   }
 
   async dispatchPolicyRevisionApproved(params: {
