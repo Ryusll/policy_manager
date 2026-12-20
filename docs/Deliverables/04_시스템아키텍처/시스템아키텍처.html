@@ -342,6 +342,7 @@
     <div class="meta">
       <span><b>최초 작성</b> 2026-07-21</span>
       <span><b>최종 갱신</b> 2026-08-15</span>
+      <span><b>부분 갱신</b> 2026-12-20 — 01·05·13·15절 일부, 16절 신설 (S15) · 2026-12-21 — 15·16절 일부 (T-159 검토 반영)</span>
       <span><b>형식</b> Markdown → HTML 전환</span>
       <span><b>대상 커밋</b> <code style="background:rgba(255,255,255,.12);color:#fff">18cff5d</code> + 법제처 연동</span>
     </div>
@@ -368,6 +369,7 @@
       <li><a href="#s13"><span class="num">13</span>품질·CI</a></li>
       <li><a href="#s14"><span class="num">14</span>구조적 부채</a></li>
       <li><a href="#s15"><span class="num">15</span>법령 개정 연계 <span style="color:var(--text-muted)">· 설계</span></a></li>
+      <li><a href="#s16"><span class="num">16</span>입법 동향 <span style="color:var(--text-muted)">· S15</span></a></li>
     </ol>
   </nav>
 
@@ -405,6 +407,14 @@
       법령 본문 한 건이 수백 KB인 데다 인증값(OC)당 호출량 제한이 있어,
       응답을 <code>redis</code>에 캐싱한다 — 직전까지 <code>redis</code>는
       떠 있기만 하고 쓰이지 않았는데 이 연동으로 처음 실사용에 들어갔다.
+    </div>
+
+    <div class="note">
+      <b class="tag">2026-12-20 변경 (T-241)</b>
+      외부 수집 원천이 하나 늘었다 — <b>열린국회정보 OPEN API</b>(국회 법률안). 입법 동향 수집이
+      법제처 OPEN API(공포 법령 목록)와 함께 하루 한 번 부르고, 받은 목록은 쪽마다 법제처 응답과 같은 캐시(<code>redis</code>, 240초)에 잠깐 둔다(<a href="#s16">16절</a>).
+      위 그림에는 아직 넣지 않았다. 운영 서버에는 인증키(<code>ASSEMBLY_OPEN_API_KEY</code>)가 아직 없어
+      실제 수집은 확인 전이다(D-30·T-244).
     </div>
 
     <p style="font-size:14px;color:var(--text-muted)">
@@ -661,7 +671,9 @@
         <tr><td><code>templates</code></td><td>출력 템플릿(양식) CRUD·복제·기본값·리비전</td><td><span class="badge ok">운영</span></td></tr>
         <tr><td><code>notifications</code></td><td>인앱 알림, 알림 수신 팀(<code>notification-groups</code>), 개정 알림(<code>revision-notify</code>)</td><td><span class="badge ok">운영</span></td></tr>
         <tr><td><code>regulation-parse</code></td><td>PDF/텍스트 업로드 → 파싱 트리 미리보기 → 규정 커밋</td><td><span class="badge ok">운영</span></td></tr>
-        <tr><td><code>lawgokr</code></td><td>법제처 OPEN API 조회·검색, 응답 캐시, 법령 → 조·항·목 매핑</td><td><span class="badge ok">운영</span></td></tr>
+        <tr><td><code>lawgokr</code></td><td>법제처 OPEN API 조회·검색, 응답 캐시, 법령 → 조·항·목 매핑. 2026-12-20(T-241): 공포일·시행일 범위의 법령 목록(<code>lawgokr-recent.ts</code>)을 더했다</td><td><span class="badge ok">운영</span></td></tr>
+        <tr><td><code>laws</code> · <code>law-links</code> · <code>law-changes</code> · <code>amendments</code></td><td>법령 등록·주기 동기화(CLI), 법령 관계(연결·인용 찾기·규정 단위 찾기·한꺼번에 확정), 변경 이벤트·영향 조문, 개정 후보 생성·검토·승인과 개정 알림 — <a href="#s15">15절</a>. 2026-12-20: S15 변경분(T-156·T-159·T-165·T-166·T-240)은 운영 반영 전</td><td><span class="badge ok">운영</span></td></tr>
+        <tr><td><code>regulatory</code></td><td>입법 동향 — 국회 법률안·법제처 공포 법령 수집(실행 기록·예약 CLI), 회사별 관심 키워드·맞추기·검토 항목·알림 — <a href="#s16">16절</a> (2026-12-20, T-241·T-242)</td><td><span class="badge warn">운영 반영 전</span></td></tr>
         <tr><td><code>admin</code></td><td>관리자 전용 벌크 임포트</td><td><span class="badge warn">API만</span></td></tr>
         <tr><td><code>audit</code></td><td>감사 로그 조회</td><td><span class="badge warn">API만</span></td></tr>
         <tr><td><code>billing</code></td><td>결제 체크아웃·웹훅</td><td><span class="badge warn">mock</span></td></tr>
@@ -681,6 +693,11 @@
       <code>policies</code> 모듈의 <code>policy-pdf.service.ts</code>가 담당한다.
       &rarr; 작업관리대장 <b>T-16</b>에서 정리 대상.
     </div>
+
+    <p style="font-size:14px;color:var(--text-muted)">
+      <b>2026-12-20</b> — 위 표는 2026-08 기준에 법령 개정 연계 모듈 넷과 <code>regulatory</code> 줄만 더한 것이다.
+      그 사이 생긴 다른 모듈(<code>ask</code>·<code>dashboard</code>·<code>favorites</code>·<code>tenant-branding</code> 등)은 아직 이 표에 없다.
+    </p>
 
     <h3>기동 시 시크릿 검증</h3>
     <p>
@@ -1086,6 +1103,16 @@
       <li><code>secretsGuard.test.ts</code> — 운영 시크릿 검증 규칙</li>
     </ul>
     <p style="font-size:14px;color:var(--text-muted)">2026-08-13 기준 5개 파일 · 34개 테스트 통과.</p>
+    <p style="font-size:14px;color:var(--text-muted)">
+      <b>2026-12-20 갱신</b> — 위 목록과 아래 '잔여'는 2026-08 기록이다. 지금은 DB 가 필요한 흐름을
+      통합 시험(<code>tests/integration/*.int.test.ts</code>, <code>npm run test:int</code> — docker API 를 부른다)이 본다(T-30).
+      S15 통합 뒤 기준(2026-12-21): 단위 시험 파일(<code>tests/*.test.ts</code>) 275개 ·
+      통합 시험 파일(<code>tests/integration/*.int.test.ts</code>) 106개.
+      전체 통합 시험은 12/21 03:19 에 T-249·한꺼번에 확정 재검토를 반영하기 전 판(통합 파일 105개)으로 돌렸다 — 통과 969 · 건너뜀 54 · 실패 3
+      (<code>law-sync-lawid</code>·<code>law-sync-versions-race</code>·<code>amendment-document</code>, 마지막은 DB 연결 끊김 — 그 파일들만 다시 돌려 13건 모두 통과).
+      반영한 판(04:08)은 관련 통합 6파일 56건만 다시 돌려 모두 통과했고, 마지막 판으로 전체를 다시 돌리지는 못했다(개발 Docker 를 04:30 에 끈다).
+      그 뒤의 마지막 커밋(확인 필요 알림의 겹침 규칙, T-240)은 단위 시험만 돌렸다.
+    </p>
 
     <div class="note warn">
       <b class="tag">잔여</b>
@@ -1147,6 +1174,14 @@
   <!-- ══════════════════════════════════════ -->
   <section id="s15">
     <h2 class="sec"><span class="n">15</span>법령 개정 연계 <span style="font-size:14px;font-weight:400;color:var(--text-muted)">설계 · 미구현</span></h2>
+
+    <div class="note">
+      <b class="tag">2026-12-20 현황</b>
+      제목의 '미구현'과 아래 '이미 있는 것 / 없는 것' 표·단계 계획은 2026-09-21 설계 시점의 기록이다.
+      그 뒤 1~4단계(T-100~T-111)는 모두 완료됐고 5단계(T-112 언어모델 생성)만 Backlog 다.
+      S15(대표 요청 12/18~19)에서 달라진 인용 찾기와 알림 흐름은 이 절 끝
+      <a href="#s15-notify">'법령 개정 알림 — S15 에서 달라진 곳'</a>, 새로 더한 입법 동향은 <a href="#s16">16절</a>에 적었다.
+    </div>
 
     <div class="note warn">
       <b class="tag">2026-09-21 신설</b>
@@ -1325,6 +1360,188 @@
       <b>1단계부터 순서대로 간다.</b> ②가 없으면 ③④⑤가 성립하지 않는다 — 건너뛸 수 없는 순서다.
       진행 상황은 <a href="../17_작업관리대장/작업관리대장.md">17_작업관리대장 S7</a>에서 추적한다.
     </p>
+
+    <h3 id="s15-notify">법령 개정 알림 — S15 에서 달라진 곳 <span style="font-size:13px;font-weight:400;color:var(--text-muted)">2026-12-20 · 운영 반영 전</span></h3>
+
+    <p>
+      뼈대(법령 동기화 → 변경 이벤트 → 확정 연결이 닿는 회사의 개정 후보 → 사람 승인으로만 발행)는 그대로다.
+      달라진 것은 연결을 만드는 앞단과 알림을 보내는 뒷단이다.
+    </p>
+
+    <div class="table-scroll">
+    <table>
+      <thead><tr><th>자리</th><th>전</th><th>지금</th><th>작업</th></tr></thead>
+      <tbody>
+        <tr><td>인용 찾기가 읽는 글</td><td>조문의 가장 큰 판(초안·검토 중일 수 있다)</td><td>오늘 시행 중인 판 — 시점 조회의 '현재' 규칙(<code>common/as-of</code>)을 그대로 쓴다(<code>law-links/scan-version.ts</code>)</td><td>T-156</td></tr>
+        <tr><td>인용 찾기가 남기는 것</td><td>조 번호 인용 → 추천 연결</td><td>SRS LAW-25 의 표기(약칭·시행령·같은 법·줄임말·범위·열거 등)를 더 읽는다. 조 번호 없는 법령 언급은 <code>law_mentions</code>(테넌트별)에 따로 남긴다 — 같은 조문에 그 법령의 연결이나 조 번호 인용이 있어도 쓰고, 겹쳐 세지 않는 일은 읽는 쪽(T-240)이 판마다 한다</td><td>T-165</td></tr>
+        <tr><td>규정 단위 찾기·확정</td><td>조문마다 '자동 찾기', 하나씩 확정</td><td>규정 전체 찾기(조문 행 3,000개까지), 확정 전 추천 목록(500줄까지), 명시 인용만 한꺼번에 확정(200건까지 — 미리 보기로 생길 개정 후보 수를 먼저 보인다). 규정 가져오기 세 경로(원문 가져오기 확정·텍스트 가져오기·일괄 가져오기) 뒤에도 기다리지 않고 찾아 추천까지만 만든다</td><td>T-166</td></tr>
+        <tr><td>개정 후보 알림</td><td>변경(조항)마다 회사의 관리자·편집자 전원에게 1건</td><td>변경을 법령 판으로 묶어 처리하고, 판을 다 돈 뒤 사람마다 (회사, 판) 1건. 받는 사람은 후보가 든 규정의 '개정 알림 팀·개인' 가운데 관리자·편집자이고, 그런 사람이 없는 규정은 관리자·편집자 전원</td><td>T-159</td></tr>
+        <tr><td>확정 전 연결·법령 언급</td><td>알림 없음 — 확정 연결만 후보와 알림이 된다</td><td>바뀐 조항(그 위 조·항 포함)에 추천 연결이 닿거나 그 법령을 조 번호 없이 언급한 회사에 <code>[법령 개정 · 확인 필요]</code> 알림을 회사·판마다 1건. 개정 후보는 만들지 않는다(ADR-0021)</td><td>T-240</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <p>동기화 끝 처리(<code>AmendmentsService.processPendingEvents</code>)가 동기화 한 번에 새로 집는 변경은 100건이지만, 집은 변경의 판은 처리 전 변경이 1,000건 이하이면 끝까지 처리한다. 그보다 큰 판(전부개정 등)만 실행마다 나뉜다(<code>VERSION_FILL_MAX</code>, 2026-12-21 T-159 검토 반영). 순서는 이렇다.</p>
+    <ol class="body">
+      <li>아직 처리하지 않은 변경을 감지 순서로 읽어 법령 판으로 묶는다(같은 판 안에서는 법령 화면 순서).</li>
+      <li>변경마다 확정 연결이 닿는 회사를 찾아(회사 경계를 넘는 시스템 조회) 그 회사 조건으로 개정 후보를 만든다. 이미 후보가 있는 조문은 건너뛴다.</li>
+      <li>판을 다 돈 뒤 회사마다 새로 만든 후보를 받는 사람별로 나눠 후보 알림을 쓴다(T-159).</li>
+      <li>성공한 변경에 처리 표시를 찍는다. 판의 첫 변경이면 같은 트랜잭션에서 확인 필요 알림을 쓴다(T-240) — 표시가 이미 찍혀 있으면 쓰지 않으므로 동기화 둘이 겹쳐도 한 번만 간다.</li>
+    </ol>
+    <p>
+      실행 요약의 <code>amendments</code> 는 <code>{ events, tenants, created, failed, noticeFailed, headsUps }</code> 다(2026-12-21 T-159 검토 반영).
+      <code>headsUps</code> 는 이번에 보낸 확인 알림 수(회사·판마다 1), <code>failed</code> 는 다음 실행이 다시 처리하는 실패(후보 생성·회사 찾기, 처리 표시·확인 알림 쓰기),
+      <code>noticeFailed</code> 는 후보 알림을 두 번 다 쓰지 못한 수(다시 가지 않는다), <code>tenants</code> 는 새 후보가 생긴 회사를 한 번씩 센 수다.
+      발송 기록이 없어 남는 한계는 <a href="../13_기술부채대장/기술부채_대장.md">기술부채 #18·#19</a>에 있다.
+    </p>
+  </section>
+
+  <!-- ══════════════════════════════════════ -->
+  <section id="s16">
+    <h2 class="sec"><span class="n">16</span>입법 동향 <span style="font-size:14px;font-weight:400;color:var(--text-muted)">S15 · 운영 반영 전</span></h2>
+
+    <div class="note">
+      <b class="tag">2026-12-20 신설</b>
+      대표 요청(12/18~19)으로 더한 기능이다 — T-241 수집, T-242 회사별 맞추기·검토 항목·알림, T-243 화면.
+      요구는 <a href="../03_SRS_요구사항명세/SRS_요구사항명세.md">SRS LAW-31~34·NOTIFY-4</a>,
+      판단 근거는 <a href="../10_ADR_의사결정기록/ADR.md">ADR-0030</a>(공용 수집 자료와 회사별 검토 항목으로 나누고, 법률안을 확정된 법령과 섞지 않는다)이다.
+      운영에는 아직 반영하지 않았고, 열린국회정보는 인증키를 받기 전이라 실제 수집을 확인하지 못했다(D-30·T-244).
+    </div>
+
+    <p>
+      한 문장으로: <b>국회 법률안과 법제처 공포 법령을 하루 한 번 받아 바뀐 것만 기록하고, 회사가 연결·언급한 법령과
+      관심 키워드에 닿는 문서를 회사별 검토 항목으로 모아 관리자·편집자에게 알린다.</b>
+      검토 항목은 알림과 목록일 뿐이다 — 규정을 바꾸지 않고 개정 후보도 만들지 않는다(ADR-0021).
+      법률안은 확정된 법령이 아니어서, 알림은 문서마다 확정 정도(법률안·국회 통과(공포 전)·공포·폐기)를 머리에 붙이고 화면도 단계 배지를 붙인다(SRS LAW-32).
+    </p>
+
+    <h3>처리 흐름</h3>
+
+    <figure>
+      <div class="svg-scroll">
+      <svg viewBox="0 0 800 556" width="800" role="img" aria-label="입법 동향 수집과 회사별 맞추기 흐름">
+        <defs>
+          <marker id="ah16" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--border-strong)"/>
+          </marker>
+        </defs>
+
+        <rect class="s-box-gold s-dash" x="250" y="10" width="300" height="52" rx="8" style="stroke-dasharray:5 4"/>
+        <text class="s-title" x="400" y="32" text-anchor="middle">서버 cron · 통합 관리 '지금 수집'</text>
+        <text class="s-sub" x="400" y="50" text-anchor="middle">regulatory.cli.js · POST …/regulatory/run</text>
+
+        <path class="s-line" d="M400 62 L400 90" marker-end="url(#ah16)"/>
+        <text class="s-label" x="566" y="80">① 원천마다 실행 기록 · 원천별 열쇠</text>
+
+        <rect class="s-box s-dash" x="10" y="84" width="212" height="64" rx="8" style="stroke-dasharray:5 4"/>
+        <text class="s-title" x="116" y="106" text-anchor="middle">외부 원천</text>
+        <text class="s-sub" x="116" y="123" text-anchor="middle">열린국회정보 ALLBILLV2</text>
+        <text class="s-sub" x="116" y="139" text-anchor="middle">법제처 시행일법령 목록</text>
+        <path class="s-line s-dash" d="M222 116 L248 116" marker-end="url(#ah16)"/>
+
+        <rect class="s-box" x="250" y="90" width="300" height="52" rx="8"/>
+        <text class="s-title" x="400" y="112" text-anchor="middle">RegulatoryIngestService</text>
+        <text class="s-sub" x="400" y="130" text-anchor="middle">끝까지 받기 → 의심 목록 거르기 → 차이만 쓰기</text>
+
+        <path class="s-line" d="M400 142 L400 170" marker-end="url(#ah16)"/>
+        <text class="s-label" x="566" y="160">② 새 문서 · 단계 변화 → 변경 기록</text>
+
+        <rect class="s-box" x="250" y="170" width="300" height="52" rx="8"/>
+        <text class="s-title" x="400" y="192" text-anchor="middle">RegulatoryDocument · ChangeEvent</text>
+        <text class="s-sub" x="400" y="210" text-anchor="middle">문서 · 변경 기록 · 실행 기록 — 테넌트 공용</text>
+
+        <path class="s-line" d="M400 222 L400 250" marker-end="url(#ah16)"/>
+        <text class="s-label" x="566" y="240">③ matched_at 이 빈 기록부터</text>
+
+        <rect class="s-box" x="10" y="244" width="212" height="64" rx="8"/>
+        <text class="s-title" x="116" y="266" text-anchor="middle">회사별 규칙</text>
+        <text class="s-sub" x="116" y="283" text-anchor="middle">연결(확정·추천)·언급한 법령</text>
+        <text class="s-sub" x="116" y="299" text-anchor="middle">관심 키워드 30개까지</text>
+        <path class="s-line" d="M222 276 L248 276" marker-end="url(#ah16)"/>
+
+        <rect class="s-box-accent" x="250" y="250" width="300" height="52" rx="8"/>
+        <text class="s-title" x="400" y="272" text-anchor="middle">RegulatoryMatchService</text>
+        <text class="s-sub" x="400" y="290" text-anchor="middle">⚠ 회사마다 트랜잭션 · 회사 단위 열쇠</text>
+
+        <path class="s-line" d="M400 302 L400 330" marker-end="url(#ah16)"/>
+        <text class="s-label" x="566" y="320">④ 까닭 합치기 · 제안 검토</text>
+
+        <rect class="s-box-accent" x="250" y="330" width="300" height="52" rx="8"/>
+        <text class="s-title" x="400" y="352" text-anchor="middle">RegulatoryReviewItem</text>
+        <text class="s-sub" x="400" y="370" text-anchor="middle">⚠ 테넌트별 — (회사, 문서)마다 하나</text>
+
+        <path class="s-line" d="M400 382 L400 410" marker-end="url(#ah16)"/>
+        <text class="s-label" x="566" y="400">⑤ 새 항목·단계 변경이 있으면</text>
+
+        <rect class="s-box-gold" x="250" y="410" width="300" height="52" rx="8"/>
+        <text class="s-title" x="400" y="432" text-anchor="middle">알림 legislative_trend</text>
+        <text class="s-sub" x="400" y="450" text-anchor="middle">관리자·편집자 · 회사마다 맞추기 한 번에 1건</text>
+
+        <path class="s-line" d="M400 462 L400 490" marker-end="url(#ah16)"/>
+        <text class="s-label" x="566" y="480">⑥ 사람이 확인 · 상태와 메모</text>
+
+        <rect class="s-box-gold" x="250" y="490" width="300" height="52" rx="8"/>
+        <text class="s-title" x="400" y="512" text-anchor="middle">입법 동향 화면 /trends</text>
+        <text class="s-sub" x="400" y="530" text-anchor="middle">규정은 바꾸지 않는다 · 개정 후보 없음</text>
+      </svg>
+      </div>
+      <figcaption>입법 동향 수집 → 변경 기록 → 회사별 맞추기 → 검토 항목·알림 (2026-12-20). ⚠ 표시가 테넌트 경계를 거는 지점이다</figcaption>
+    </figure>
+
+    <ul>
+      <li><b>수집</b>(<code>RegulatoryIngestService</code>): 원천을 차례로 끝까지 받은 뒤 저장한 값과 견주어, 새 문서와 단계 변화만 변경 기록으로 쓴다. 원문 주소는 원천이 준 링크가 아니라 문서 식별자로 만든다(법제처 링크에는 인증값이 들어 있다).</li>
+      <li><b>맞추기</b>(<code>RegulatoryMatchService</code>): 수집 끝에 늘 불린다(통합 관리의 '다시 맞추기'도 같은 함수). 맞추지 않은 변경 기록을 감지 순서로 1,000건씩 읽고, 회사마다 트랜잭션 하나에서 회사 단위 열쇠를 잡은 뒤 다시 읽고 판단한다.
+        법령 까닭은 회사가 연결(확정·추천)했거나 언급한 등록 법령이다 — 법률안은 제목에서 뽑은 법률명의 비교 키로, 공포 법령은 법령ID 로(없으면 제명 키로) 견준다. 키워드 까닭은 문서 제목의 비교 키에 키워드 비교 키가 들어 있을 때다.</li>
+      <li><b>검토 항목</b>: (회사, 문서)마다 하나다. 있으면 까닭을 합친다. 제안 검토는 법령 까닭이 있으면 <code>amend</code>, 법령 까닭 없이 제정이면 <code>enact</code>, 나머지는 <code>check</code> 다. 폐기·철회·부결된 법률안으로는 새 항목을 만들지 않는다.</li>
+      <li><b>알림</b>: 한 번의 맞추기에서 새 항목이나 단계 변경이 생긴 회사마다 1건, 받는 사람은 관리자·편집자, 이동 주소는 <code>/trends</code>. 등록한 법령의 공포는 개정 후보 알림(<code>[법령 개정]</code>)과 겹칠 수 있는데, 합치지 않고 제목 머리(<code>[입법 동향]</code>)와 '공포' 표기로 가른다.</li>
+    </ul>
+
+    <h3>테넌트 경계</h3>
+
+    <div class="table-scroll">
+    <table>
+      <thead><tr><th>테이블</th><th><code>tenantId</code></th><th>이유</th></tr></thead>
+      <tbody>
+        <tr><td><code>regulatory_documents</code> / <code>regulatory_change_events</code> / <code>regulatory_ingestion_runs</code></td><td><span class="badge info">없음</span></td><td>법률안·공포 법령은 모든 회사에 같다 — 한 번 받아 함께 쓴다(법령을 공용으로 두는 까닭과 같다, 15절)</td></tr>
+        <tr><td><code>regulatory_watch_keywords</code> / <code>regulatory_review_items</code></td><td><span class="badge bad">필수</span></td><td>회사가 무엇을 지켜보고 어떻게 검토했는지 — <b>회사 기밀</b></td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <div class="note bad">
+      <b class="tag">15절과 같은 모양</b>
+      맞추기는 테넌트 공용 변경 기록에서 시작해 회사별로 쓴다. 회사의 연결·언급은 회사마다 그 회사 조건(<code>ourLinks</code>)으로 다시 읽고,
+      결과는 그 회사 항목에만 쓰며 사용자 응답으로 돌려주지 않는다. 경로별 역할과 회사 경계 점검은
+      <a href="../15_보안검토서/보안_검토서.md">보안 검토서 8절</a>.
+    </div>
+
+    <h3>외부 원천</h3>
+
+    <div class="table-scroll">
+    <table>
+      <thead><tr><th>원천</th><th>받는 것</th><th>인증값 (환경 변수)</th><th>한도 · 캐시</th></tr></thead>
+      <tbody>
+        <tr><td>열린국회정보 OPEN API</td><td>의안정보 통합 API(<code>ALLBILLV2</code>) — 현재 대수(<code>ASSEMBLY_AGE</code>, 비우면 22)의 법률안 전부. 단계는 날짜 칸으로 판정</td><td><code>ASSEMBLY_OPEN_API_KEY</code>(주소는 <code>ASSEMBLY_OPEN_API_BASE_URL</code>, 비우면 공식 주소). 키가 없으면 '설정 필요'로 남기고 실패로 세지 않는다</td><td>쪽당 1,000건. 60쪽(6만 건)을 넘으면 받다 말지 않고 실패, 원천 하나에 10분. 캐시 240초</td></tr>
+        <tr><td>법제처 OPEN API</td><td>시행일법령 목록(<code>target=eflaw</code>) — 최근 30일에 공포된 판, 60일 안에 시행되는 판</td><td><code>LAW_GO_KR_OC</code>(법령 동기화와 같은 값)</td><td>쪽당 100건. 목록(공포·시행 예정)마다 30쪽(3,000건)을 넘으면 받다 말지 않고 실패. 캐시 240초</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+    <h3>실패를 다루는 방식</h3>
+    <ul>
+      <li>원천 하나가 실패해도(인증값이 없어도) 그 실행만 닫고 다음 원천으로 간다. 맞추기는 새 기록이 없어도 부른다 — 지난번에 맞추지 못한 기록이 남아 있을 수 있다.</li>
+      <li>끝까지 받은 뒤에만 견준다(쪽마다 전체 건수가 같고 받은 건수가 맞아야 한다). 받은 목록이 의심스러우면 — 날짜로 읽지 못한 칸, 기준 날짜가 빈 문서, 단계가 뒤로 간 문서가 5건 이상이면서 5% 초과 — 아무것도 쓰지 않고 실패로 닫는다. 원천 형식이 바뀌었을 때 거짓 단계 변경과 알림을 만들지 않으려는 것이다(<a href="../13_기술부채대장/기술부채_대장.md">기술부채 #22</a>).</li>
+      <li>요청 거절(4xx)은 다시 부르지 않고, 연결 실패·5xx·읽지 못한 응답은 3번까지 부른다. 실행 기록의 사유는 통합 관리 화면에 보이므로 고정 문구와 상태 코드만 적는다.</li>
+      <li>CLI 는 받지 못한 원천이 있거나, 맞추기가 실패했거나(일부 회사 포함), 다른 수집이 진행 중이면 종료 코드 1 이다 — cron 로그에서 '새 소식 없음'과 '받지 못함'이 섞이지 않게. 30분 넘게 '진행 중'인 실행은 다음 실행이 중단으로 닫는다.</li>
+      <li>맞추기는 회사 하나가 실패해도 다른 회사를 진행하고, 실패한 회사에 닿는 기록은 <code>matched_at</code> 을 비워 다음 실행이 다시 본다. 호출 하나가 읽는 변경 기록은 20만 건까지다(<a href="../13_기술부채대장/기술부채_대장.md">기술부채 #21</a>).</li>
+    </ul>
+
+    <h3>예약과 화면</h3>
+    <ul>
+      <li>예약은 법령 동기화와 같은 방식이다 — 서버 cron 이 <code>scripts/oracle/regulatory-sync.sh</code> 를 부르고, 스크립트가 컨테이너 안 <code>node dist/regulatory/regulatory.cli.js</code> 를 부른다(통합 관리자 토큰을 cron 이 쥘 수 없어서다, 15절의 '주기 실행' 참고). 스크립트 머리 주석의 예는 매일 <code>10 5 * * *</code>(법령 동기화 <code>30 4 * * *</code> 뒤)이다. 운영 crontab 등록은 T-244(PM) 몫이다.</li>
+      <li>통합 관리 화면의 수집 패널(지금 수집·회사별 맞추기 다시 돌리기·실행 기록)은 <code>/api/platform-admin/regulatory/*</code>(통합 관리자 전용)를 부른다. 수집이 끝나야 답하므로 nginx 가 <code>run</code>·<code>match</code> 두 경로만 660초까지 기다리고(그 밖의 <code>/api/</code> 경로는 기본 120초, 규정 질문 <code>/api/ask</code> 는 180초), 화면도 10분까지 기다린다.</li>
+      <li>고객사 화면은 업무 메뉴 '입법 동향'(<code>/trends</code>)과 대시보드 들머리이고, 서버 경로는 <code>/api/regulatory/*</code> 다. 모두 관리자·편집자만 — 열람자는 메뉴에도 주소로도 열리지 않고 서버는 403 이다.</li>
+    </ul>
   </section>
 
   <footer class="doc">
@@ -1332,6 +1549,8 @@
       <b>근거</b> — 실제 코드(<code>apps/api</code>, <code>apps/web</code>, <code>docker-compose.yml</code>,
       <code>apps/api/prisma/schema.prisma</code>, <code>.github/workflows/ci.yml</code>) 및
       <code>docs/policy_manager_개발정의서.docx</code>, <code>docs/VEDA_FeatureList.docx</code>.
+      2026-12-20 갱신분은 <code>apps/api/src/regulatory</code>·<code>law-links</code>·<code>amendments</code>·<code>lawgokr/lawgokr-recent.ts</code>,
+      <code>scripts/oracle/regulatory-sync.sh</code>, <code>apps/web/nginx.conf</code>, <code>.env.example</code> 를 읽고 썼다.
     </p>
     <p>
       <b>관련 문서</b> —

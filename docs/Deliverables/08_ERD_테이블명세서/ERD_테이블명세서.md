@@ -1,9 +1,13 @@
 # ERD + 테이블 명세서
 
-작성일: 2026-07-21 (최종 갱신: 2026-09-21)
+작성일: 2026-07-21 (최종 갱신: 2026-12-21)
 근거: `apps/api/prisma/schema.prisma` (실제 스키마 전문 반영)
 
 > **2026-09-21**: **3절(법령 개정 연계)을 신설**했다(기존 "참고"는 4절로 밀렸다). 3절만 성격이 다르다 — 1·2절이 실제 스키마를 옮긴 것인 반면 **3절은 아직 스키마에 없는 설계안**이다. 근거는 특허 명세서이고 상세는 [18_법령개정연계_설계](../18_법령개정연계_설계/법령개정연계_설계안.md)에 있다. 마이그레이션을 내기 전까지 3절과 실제 DB는 다르다.
+
+> 2026-12-20 (S15, 대표 요청 12/18~19): 3절에 법령 단위 언급 `law_mentions`(T-165)와 연결의 추천 출처·확정 방식 칸(T-166)을 더하고, 입법 동향 표 다섯(T-241·T-242)을 3.5 에, 이번 마이그레이션의 반영 순서와 반영 전 행 채우기를 3.6 에 적었다(12/21 검토 항목의 문서 id 색인을 더해 여섯). 2절 `UserNotification` 의 알림 종류도 고쳤다. 운영 DB 에는 아직 반영하지 않았다.
+>
+> 2026-12-21 (T-249, T-166 재검토): 찾기가 반영 전 추천의 `suggestDetail` 을 채우는 규칙과 배포 뒤 기존 조문을 한 번 훑는 명령을 3.3(`LawLink`·`LawMention`)과 3.6 에, 한꺼번에 확정이 지금 글로 다시 재는 두 조건을 `suggestDetail` 칸에 적었다. 스키마는 그대로다.
 
 ## 1. ERD (관계 개요)
 
@@ -167,6 +171,7 @@ NotificationGroupMember: 복합 PK `[groupId, userId]`, N:M 매핑 테이블.
 
 ### UserNotification (`user_notifications`)
 tenantId FK, userId FK, kind(기본 "policy_revision", 법령 개정 후보 알림은 "law_amendment" — T-106), title, body(text), policyId/articleId/versionId(참조용, FK 아님), link?(규정이 아닌 화면으로 가는 이동 경로, 예 `/laws/:id?change=` — T-106), readAt. 인덱스: `[userId, readAt, createdAt]`, `[tenantId, createdAt]`.
+(2026-12-20) kind 에 입법 동향 알림 `legislative_trend`(T-242, 이동 `/trends`)가 더해졌다. 확정 전 연결·법령 언급이 걸린 법령 개정의 '확인 필요' 알림(T-240)은 따로 kind 를 두지 않고 `law_amendment` 를 쓴다 — 제목 머리 `[법령 개정 · 확인 필요]`, 이동 `/laws/:lawId?change=:eventId`. 칸은 그대로다.
 
 ### AuditLog (`audit_logs`)
 tenantId FK, userId FK?(SetNull), action, entityType, entityId, details(json), **correctsId?**(자기 참조 FK → 정정 대상 원 감사 기록, NO ACTION — T-178). 저장과 같은 트랜잭션에 쓰는 경로가 있다 — 가져오기 확정·새 규정·일괄 등록은 본문과 함께 확정·롤백된다(T-135). 가져오기 확정이 남긴 기록은 `details.sessionId`(원문 세션)로 묶인다.
@@ -226,6 +231,14 @@ tenantId FK, billingCustomerId FK?, subscriptionId FK?, provider, providerPaymen
 | `ReparseReview` · `ReparseReviewItem` | ✅ **스키마에 있다** (T-110 ①, 마이그레이션 `20261009210000_reparse_reviews`) |
 | `ArticleVersion.structure`·`reparseItemId` · `ReparseReview` 반영·승인 필드 · `ReparseReviewItem.outcome` | ✅ **스키마에 있다** (T-110 ②, 마이그레이션 `20261010000000_reparse_apply`) |
 | `ArticleVersion.publishedAtFromApproval` · 옛 발행일 보정 | ✅ **스키마에 있다** (T-111, 마이그레이션 `20261010010000_published_at_backfill`) |
+| `LawMention` | ✅ **스키마에 있다** (T-165, 마이그레이션 `20261219230000_law_mentions`) |
+| `LawLink.suggestSource`·`suggestDetail`·`confirmMethod` | ✅ **스키마에 있다** (T-166, 마이그레이션 `20261219231000_law_link_suggest_source`) |
+| `RegulatoryDocument` · `RegulatoryChangeEvent` · `RegulatoryIngestionRun` · `RegulatoryWatchKeyword` · `RegulatoryReviewItem` | ✅ **스키마에 있다** (T-241·T-242, 마이그레이션 `20261219232000_regulatory_trends`) — 3.5 |
+| `RegulatoryDocument.plenaryDate` | ✅ **스키마에 있다** (T-241·T-242, 마이그레이션 `20261219233000_regulatory_plenary_date`) |
+| `RegulatoryReviewItem.stageSeenAt` | ✅ **스키마에 있다** (T-242, 마이그레이션 `20261219234300_regulatory_item_stage_seen`) |
+| `RegulatoryReviewItem` 의 `[documentId]` 색인 | ✅ **스키마에 있다** (T-242, 마이그레이션 `20261221020000_regulatory_item_document_index`) |
+
+S15 의 마이그레이션 여섯(위 표의 마지막 여섯 줄)은 2026-12-21 기준 운영 DB 에 반영 전이다. 반영 순서와 반영 전 행을 채우는 규칙은 3.6.
 
 ### 3.1 관계 개요
 
@@ -235,12 +248,20 @@ LawSource 1───N Law 1───N LawArticle ───┬─N LawChangeEvent
                                         └─N LawLink N───1 Article   (사내 조문)
                                              ▲ tenantId 필수
 
+Law 1───N LawMention N───1 Article   (조 번호 없이 법령만 언급 — 연결이 아니라 개정 후보를 만들지 않는다, T-165)
+          ▲ tenantId 필수
+
 LawChangeEvent 1───N AmendmentCandidate N───1 Article
                                         └──1 ArticleVersion (baseVersionId = 제1 조문)
                                         ▲ tenantId 필수
 
 Variable 1───N VariableValue      (값별 유효기간, 범위 = 그 회사)
 Variable 1───N VariableBinding N───1 ArticleVersion   (본문 구간 연결, 발행 때 새 버전으로 옮김 — parentId 계보)
+
+입법 동향 (3.5 — 법령 쪽 표와 FK 가 없다, ADR-0030)
+RegulatoryIngestionRun 1───N RegulatoryChangeEvent N───1 RegulatoryDocument 1───N RegulatoryReviewItem N───1 Tenant
+                       (runId SetNull)                  (공용 — tenantId 없음)        ▲ tenantId 필수, (회사, 문서)마다 하나
+Tenant 1───N RegulatoryWatchKeyword
 ```
 
 ### 3.2 테넌트 경계 — **이 설계에서 가장 틀리기 쉬운 곳**
@@ -251,9 +272,14 @@ Variable 1───N VariableBinding N───1 ArticleVersion   (본문 구간
 | `LawChangeEvent` | ❌ | 법이 바뀐 사실 자체는 공용. **누가 영향받는지는 `LawLink` 가 정한다** |
 | `LawLink` | ✅ | 우리 회사의 어느 조문이 이 법에 걸리는지 — 회사 기밀 |
 | `AmendmentCandidate` | ✅ | 우리 회사 규정의 개정 초안 |
+| `LawMention` | ✅ | 우리 회사의 어느 조문이 조 번호 없이 이 법을 언급하는지 — 연결과 같이 회사 기밀 (T-165) |
+| `RegulatoryDocument` / `RegulatoryChangeEvent` / `RegulatoryIngestionRun` | ❌ | 국회 법률안·공포 법령과 그 단계 변경, 수집 실행은 모든 고객사에 같다. 회사마다 두면 같은 목록을 고객사 수만큼 받는다(법령과 같은 원칙 — ADR-0020, ADR-0030) (T-241) |
+| `RegulatoryWatchKeyword` / `RegulatoryReviewItem` | ✅ | 우리 회사의 관심 키워드, 우리 회사에 닿은 문서와 그 검토 상태·메모 (T-242) |
 
 > ⚠️ `LawArticle` 에 `tenantId` 가 없으므로 **법령조항 id 로 시작하는 조회는 경계가 없다.**
 > 반드시 `LawLink.tenantId` 에서 걸어야 한다. T-41 감사에서 찾은 2건이 전부 **"부모를 안 보고 자식만 확인한"** 경우였고, 여기서 같은 실수가 가능하다.
+
+> (2026-12-20) `law_mentions` 와 입법 동향에도 법령·문서 쪽에서 출발해 회사를 찾는 시스템 조회가 있다. 확인 필요 알림(T-240)은 법령 id 로 언급한 회사의 id 만 뽑고, 언급 조문은 회사마다 그 회사 조건 — `tenantId` 와 조문의 실제 소속(chapter→policy→tenant)까지 — 으로 다시 읽는다(`ourMentions`). 입법 동향 맞추기(T-242)도 회사 경계를 넘어 규칙(연결·언급·관심 키워드)을 읽지만, 결과는 회사 id 로 나눠 그 회사의 검토 항목에만 쓰고 사용자 응답으로 돌려주지 않는다. 고객 화면이 공용 문서 목록을 읽을 때 붙는 `itemId` 는 `tenant_id` 조건으로 이 회사 항목만 잇는다.
 
 ### 3.3 신규 테이블
 
@@ -322,11 +348,35 @@ deletedAt?(법령에서 사라진 시각 — T-124, 마이그레이션 `20261010
 | confidence | float? | 신뢰도 0.0~1.0 (자동 추천일 때) |
 | confirmState | enum LawLinkState | suggested(자동 추천)/confirmed(사용자 확정)/rejected |
 | confirmedBy / confirmedAt | string? / datetime? | |
+| suggestSource | string? | 추천 출처(T-166, 2026-12-20, SRS LAW-26) — `pattern`(글자 패턴 자동 찾기) / `person`(사람이 직접 만든 연결) / `ai`(LAW-24 — 아직 쓰는 곳이 없다). 반영 전 행은 마이그레이션이 신뢰도 유무로 채웠다(3.6) |
+| suggestDetail | json? | 자동 찾기의 세부(T-166) `{ rule, via, explicit, negated?, carried? }`. `rule` 은 조 하나(`article`)·범위(`range`)·열거(`list`), `via` 는 제명(`name`)·약칭(`abbr`)·'(이하 "법"이라 한다)' 같은 줄임(`alias`)·같은 법·동법(`same`), `negated` 는 '적용하지 아니한다'·'…에도 불구하고' 같은 부정·배제 문맥, `carried` 는 같은 규정의 앞 조문에서 정한 줄임말로 이었을 때만 싣는다. `explicit` 은 `rule` 이 `article` 이고 `via` 가 `name`·`abbr` 이며 부정 문맥도 이어 받은 줄임말도 아닐 때만 true — 명시 인용이다. 한꺼번에 확정은 이것이 true 인 추천만 받는다(true 여도 지금 찾기가 읽는 글 — 시행 중인 판(없으면 가장 최근 판) 본문과 관련 법령 메모 — 에서 근거 문구가 사라졌거나, 그 글을 다시 훑었을 때 같은 법령조항이 명시 인용으로 나오지 않으면 뺀다 — 2026-12-21 재검토 반영). 사람이 만든 연결은 비어 있다. 반영 전 추천은 비어 있다가, 찾기(규정 화면의 찾기·배포 뒤 일괄 찾기)가 같은 인용을 다시 찾으면 그 인용의 값으로 채워진다(T-249 — 아래) |
+| confirmMethod | string? | 확정 방식(T-166) — `single`(하나씩 확정·직접 만들기) / `bulk`(한꺼번에 확정). 확정 전·반려는 비어 있다(반려하면 비운다). 반영 전에 확정된 연결은 마이그레이션이 `single` 로 채웠다 |
 
 `@@unique([tenantId, lawArticleId, articleId])`, 인덱스 `[tenantId, articleId]`(조문 상세에서 "걸린 법" 보기), `[lawArticleId, confirmState]`(영향 분석 진입 경로), `[evidenceVersionId]`(판을 지울 때 원천 비우기, T-177).
 
 **이 테이블이 청구항 3의 "관계 그래프"의 간선이다.** 법령조항 노드에서 출발해 여러 규정의 사내 조문 노드로 퍼진다.
 `Article.relatedLawNote`(자유 텍스트 메모)를 대체하는 것이 아니라 **기계가 따라갈 수 있는 형태를 새로 만드는 것**이다.
+
+자동 찾기(T-165·T-156)는 조문의 오늘 시행 중인 판(없으면 가장 최근 판) 본문과 관련 법령 메모를 읽어 `suggested` 연결을 만든다. 그 조문에 이미 있는 연결(상태와 상관없이)과 같은 법령조항이면 새로 만들지 않는다. 다만 반영 전 모양의 추천(`suggested`·`suggestSource = pattern`·`suggestDetail` 빔)은 저장된 근거 문구가 이번에 찾은 그 조항의 인용과 맞으면(공백을 빼고 한쪽이 다른 쪽을 담으면. 공백을 빼고 4자 미만이면 채우지 않는다) `suggestDetail` 만 그 인용의 값으로 채운다(2026-12-21, T-249 — `law-links/suggest-detail-fill.ts`). 근거 문구·관계 유형·적용 범위·신뢰도는 그대로 두고, 확정·반려한 연결, 사람이 만든 연결, 출처가 빈 연결, 근거가 이미 있는 연결은 건드리지 않는다. 채운 값이 명시 인용이 아니면(범위·열거 등) 그 값 그대로 남아 하나씩 확정한다. T-249 전에는 고치지 않아 반영 전 추천의 `suggestDetail` 이 다시 훑어도 채워지지 않았다.
+
+#### LawMention (`law_mentions`) — 법령 단위 언급 ⚠️ 테넌트별 ✅ 구현됨 (T-165, 2026-12-20)
+조 번호 없이 법령만 언급한 사내 조문('근로기준법에 준하여')을 (회사, 조문, 법령)마다 한 행으로 둔다(SRS LAW-25). 연결(`LawLink`)이 아니다 — 개정 후보를 만들지 않고, 그 법령이 개정되면 '확인 필요' 알림(T-240, LAW-30)의 대상이 되고 입법 동향 맞추기(T-242)의 법령 까닭에도 센다.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| id | uuid PK | |
+| tenantId | uuid FK → Tenant (cascade) | **누락 금지** |
+| articleId | uuid FK → Article (cascade) | 언급한 사내 조문 |
+| lawId | uuid FK → Law (cascade) | 언급된 등록 법령. 법령 추적을 해제하면 함께 지워진다 |
+| evidenceText | text? | 언급한 문장 조각 |
+| createdAt / updatedAt | datetime | |
+
+유일 `[tenantId, articleId, lawId]`, 인덱스 `[lawId, tenantId]`(법령이 개정됐을 때 언급한 회사 찾기 — T-240).
+
+- 쓰는 곳은 인용 자동 찾기(`law-links/law-find.service.ts`) 하나다. 조문 하나 찾기, 규정 전체 찾기, 규정을 가져온 뒤의 자동 찾기(T-166), 배포 뒤 기존 조문 일괄 찾기(2026-12-21, T-249 — `law-links/law-find-backfill.ts`, 런북 7-5 2-1a)가 같은 길을 쓴다. 조문을 다시 훑으면 그 조문의 언급을 모두 지우고 새로 쓴다 — 새 추천 연결과 한 트랜잭션이고, 찾은 언급이 저장된 것과 같으면 건드리지 않는다. 등록된 법령만 행이 된다(등록되지 않은 법령 이름은 찾기 응답의 `unregistered` 로만 돌려준다).
+- (2026-12-20 통합 결정) 같은 조문이 그 법령을 조 번호로도 인용했거나 그 법령에 연결(추천·확정·반려)이 있어도 언급 행을 쓴다. 연결은 그 조항이 바뀔 때만 닿고, 언급은 그 법령의 다른 조항이 바뀔 때 알릴 길이다. 한 조문을 두 번 세지 않는 일은 읽는 쪽이 법령 판마다 한다(T-240 의 `headsUpTarget` — 그 판의 변경에 닿는 추천·확정 연결이 걸린 조문만 언급에서 뺀다). '근로기준법 제70조'처럼 법령 이름 바로 뒤에 조 번호가 오는 인용 자체는 언급이 아니다.
+- 읽는 곳: 확인 필요 알림(T-240), 입법 동향 맞추기(T-242 — 법령 까닭의 `mentions` 수), 법령 다시 걸기 점검(언급이 있으면 연결처럼 막는다 — `laws/law-rebaseline.ts`).
+- 반영 전 조문에는 행이 없다. 마이그레이션은 표만 만들고, 찾기를 다시 돌린 조문부터 언급이 생긴다(3.6). 배포 때 한 번 돌리는 일괄 찾기(런북 7-5 2-1a, T-249)가 모든 회사의 기존 조문을 훑어 채운다.
 
 #### LawChangeEvent (`law_change_events`) — 변경 이벤트, 테넌트 공용 ✅ 구현됨 (T-103)
 lawId FK(cascade), lawArticleId FK?(**SetNull**), nodeKey, changeType(enum LawChangeType: created/modified/deleted), beforeContent(text?), afterContent(text?), beforeVersionKey?, afterVersionKey?, promulgatedDate(공포일), lawEffectiveDate(법령 시행일), receivedVia(enum LawEventChannel: poll/manual/webhook — **수신경로**), detectedAt, **effectiveInfo?**(Json — 그때의 조별 시행일 표기 스냅샷 `{mst, inherited, before, after, rules, beforeRules}`, T-144. rules·beforeRules = 뒤·앞 표기를 읽은 규칙의 판(다르면 앞뒤를 견주지 않는다). before null = 그때 수집 안 함, after null = 사라진 조항. 본문이 바뀐 이벤트에만, 앞뒤 표기가 모두 없으면 null).
@@ -389,7 +439,7 @@ lawVersionId?(이 변경을 만든 법령 판 — T-151, `law_versions` FK **NO 
 | changeEventId | uuid FK → LawChangeEvent (**restrict**) | 개정의 원인. 지워지면 원천이 사라지므로 법령 추적 해제를 막는다 |
 | lawLinkId | uuid FK? → LawLink (SetNull) | 영향을 찾은 연결. 지워져도 후보는 남는다(근거는 rationale 스냅샷) |
 | candidateContent | text | **제2 조문** — 개정 후보 본문. 반영한 것이 없으면 제1 조문 그대로 |
-| rationale | json | 변경 근거 정보 — 법령 변경 부분·연결 스냅샷(유형·근거 문구·근거 문구의 원천 판 `evidenceVersion`{id·versionNum·status·effectiveDate(날짜)}과 근거 문구가 기준 본문에 있는가 `evidenceInBase`(T-177, 그 전 후보에는 없다)·확정 상태)·경로·적용 규칙·반영하지 못한 변경·충돌·기준 발행본·**변수 근거** `variables[]`(T-109 ②, `rationale/2` — 연결·고른 값(id·문구)·유효기간·범위·기준/후보 위치·상태(넣음·그대로·보류·충돌)·까닭) |
+| rationale | json | 변경 근거 정보 — 법령 변경 부분·연결 스냅샷(유형·근거 문구·근거 문구의 원천 판 `evidenceVersion`{id·versionNum·status·effectiveDate(날짜)}과 근거 문구가 기준 본문에 있는가 `evidenceInBase`(T-177, 그 전 후보에는 없다)·확정 상태)·경로·적용 규칙·반영하지 못한 변경·충돌·기준 발행본·**변수 근거** `variables[]`(T-109 ②, `rationale/2` — 연결·고른 값(id·문구)·유효기간·범위·기준/후보 위치·상태(넣음·그대로·보류·충돌)·까닭). (2026-12-20, T-166) 연결 스냅샷 `link` 에 추천 출처·세부·확정 방식(`suggestSource`·`suggestDetail`·`confirmMethod`)도 싣는다 — 그 전에 만든 후보에는 없다 |
 | diff | json | 변경 전후 비교 정보 — 제1 조문 대 후보의 실제 차이(문자 구간, 구간별 근거 연결 — 법령 `rationaleRefs` 와 변수 `variableRefs` 를 따로(T-109 ②), 근거 없는 구간 수) |
 | generationMethod | enum AmendmentMethod | rule(규칙+템플릿) / llm(언어모델, T-112) |
 | variant | string | 같은 방식 안의 개정안 구분 — 규칙 기반은 규칙 세트 버전(`rule/1`, 변수 값 넣기를 더한 `rule/2` — T-109 ②) |
@@ -460,6 +510,7 @@ tenantId FK(cascade), candidateId FK → AmendmentCandidate(cascade), revision(i
 | `ArticleVersion` | `changeEventId String?` | 청구항 7 — 후속 버전을 변경 이벤트와 연결 |
 | `ArticleVersion` | `sourceCandidateId String?` | 청구항 6 — 이 버전이 어느 후보에서 왔는지 (감사 추적) |
 | `VariableUsage` → `VariableBinding` | (T-109 ① 에서 새 표로 바꿈 — 위 2절) | 청구항 5 — **본문 내 사용 위치**. 예전 `VariableUsage` 는 `(versionId, variableId)` 뿐이라 "이 버전이 이 변수를 쓴다"는 사실만 알았다 — 한 버전에 여러 자리를 두려고 구간을 가진 행으로 바꿨다 |
+| `LawLink` | `suggestSource String?` · `suggestDetail Json?` · `confirmMethod String?` (T-166, 2026-12-20 — 위 3.3) | SRS LAW-26 — 연결이 어떻게 추천되고 확정됐는지 남긴다. 명시 인용(`suggestDetail.explicit`)만 한꺼번에 확정하고, 개정 후보 근거 스냅샷(`rationale.link`)에도 싣는다 |
 
 **날짜 3종 정리** (청구항 7):
 
@@ -472,6 +523,107 @@ tenantId FK(cascade), candidateId FK → AmendmentCandidate(cascade), revision(i
 **시점 조회(as-of)의 기준은 `effectiveDate` 하나로 유지한다.** `publishedAt` 을 기준으로 바꾸면 "발행은 했지만 아직 시행 전인 개정"이 조회 결과에 섞인다.
 
 > **T-111** — T-108 이전 발행 이력(시행본·이전 버전)의 `publishedAt` 은 `approvedAt` 으로 채우고 `publishedAtFromApproval` 로 표시했다(승인 시각은 처음부터 모든 발행 경로가 발행하는 그 순간에 적어 왔다). 초안·검토 중, 이미 기록된 발행일, 승인 시각이 없는 행은 건드리지 않는다. 법령 시행일은 버전에 옮겨 적지 않고 `changeEventId` → `LawChangeEvent.lawEffectiveDate` 로 읽는다 — 개정 후보가 변경 이벤트를 Restrict 로 붙잡고 법령 추적 해제도 후보가 있으면 막혀서, 버전이 남아 있는 동안 이벤트가 지워지지 않는다.
+
+### 3.5 입법 동향 (T-241·T-242, 2026-12-20)
+
+국회 법률안과 법제처 공포 법령을 날마다 모아(T-241, SRS LAW-31·32) 회사마다 검토 항목과 알림으로 잇는다(T-242, LAW-33·NOTIFY-4). 화면(T-243 — 고객 `/trends`, 대시보드 들머리, 통합 관리 수집 패널)은 표를 더하지 않았다.
+법령 개정 연계(3.1~3.4)와 따로 돈다. 법률안은 확정된 법령이 아니라서 개정 후보의 재료로 쓰지 않으므로(ADR-0030, ADR-0021) `laws`·`law_change_events` 와 FK 를 두지 않고, 회사의 등록 법령과는 값으로만 맞춘다 — 법령명 비교 키(`law_name_key`), 법제처 법령ID(`external_law_id` ↔ `laws.external_law_id`).
+상태·종류 칸은 `LawSyncRun` 과 달리 enum 이 아니라 글자다. 값은 코드의 표(`regulatory/regulatory.types.ts`)가 정한다. 비교 키는 모두 `compareKey`(공백·가운뎃점·따옴표·괄호를 빼고 소문자로, `regulatory/regulatory-view.ts`) 하나로 만든다.
+
+#### RegulatoryDocument (`regulatory_documents`) — 입법 동향 문서, 테넌트 공용 ✅ 구현됨 (T-241)
+국회 법률안 한 건, 또는 공포된 법령의 판 하나.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| id | uuid PK | |
+| source | string | 원천 — `assembly_bill`(열린국회정보 법률안) / `moleg_law`(법제처 공포 법령). 원천 이름·출처 문구·원문 주소는 코드의 표가 정한다 |
+| externalId | string | 원천의 식별자 — 법률안은 의안ID(BILL_ID), 법령은 법령일련번호(MST). 대통령이 재의를 요구한 법률안은 원천에 같은 의안번호로 한 행이 더 오는데(의안ID 가 `GOV_` 로 시작), 그 행은 문서로 만들지 않고 원안 문서에 합친다 |
+| docType | string | `bill`(법률안) / `law`(법령) |
+| title | string | 의안명 또는 법령명 |
+| lawName / lawNameKey | string? / string? | 대상 법령명과 그 비교 키. 법률안은 제목에서 뽑고('근로기준법 일부개정법률안(홍길동의원 등 10인)' → '근로기준법'), 뽑지 못하면 null |
+| externalLawId | string? | 법제처 법령ID — 법령만. 등록 법령(`laws.external_law_id`)과 맞춘다 |
+| revisionType | string? | 법률안은 제목 끝에서(제정·일부개정·전부개정·폐지), 법령은 법제처 제개정구분 |
+| stage / stageDate | string / date? | 법률안: `proposed`·`committee`·`committee_passed`·`judiciary`·`plenary_passed`·`transferred`·`promulgated`·`discarded` 와 그 단계에 든 날. 결과 칸이 먼저다 — 부결·폐기·철회·대안반영폐기면 날짜 칸이 차 있어도 `discarded`(LAW-32), 재의에서 부결·폐기돼도 `discarded`. 법령: `promulgated` 하나와 공포일 — 시행 중인지는 저장하지 않고 읽을 때 시행일로 계산한다(날마다 단계 변경 기록이 생기지 않게) |
+| result | string? | 처리 결과 문구(원안가결·수정가결·대안반영폐기 등) — 법률안만 |
+| billNo / proposerKind / proposer / committee | string? | 의안번호, 제안자 구분·표기, 소관위 — 법률안만 |
+| ministry / lawType | string? | 소관부처, 법종 — 법령만 |
+| promulgationNo | string? | 공포번호 — 법령과 공포된 법률안 |
+| proposedDate / promulgatedDate / effectiveDate | date? | 제안일, 공포일, 시행일(법령만 — 여러 날에 나눠 시행되면 가장 이른 날) |
+| plenaryDate | date? | 본회의 의결일 — 법률안만. 단계가 정부 이송·공포로 넘어가도 남아서 '최근 7일 국회 통과' 요약(LAW-34)이 줄지 않는다(`stageDate` 는 지금 단계의 날짜뿐이다). 뒤에 더한 칸이다(마이그레이션 `20261219233000_regulatory_plenary_date`) |
+| fingerprint | string | 지문 — 규칙 판, 위 칸 전부(`docType`~`effectiveDate` 와 `plenaryDate` — `regulatory-diff.ts` 의 `DRAFT_COLUMNS`), `payload` 를 이은 JSON 의 SHA-256 앞 40자. 다음 수집에서 다르면 바뀐 문서다. 칸을 더하거나 읽는 규칙을 고치면 규칙 판을 올린다(모든 문서를 한 번 다시 쓰고, 변경 기록은 단계가 바뀐 것만 만든다) |
+| payload | json? | 원천 행에서 점검용으로 남긴 칸 — 법률안은 소관위(`JRCMIT_*`)·법사위(`LAW_*`)·본회의(`RGS_*`)·정부 이송(`GVRN_TRSF_DT`)·공포(`PROM_*`)의 날짜·결과 칸 가운데 값이 있는 것과, 재의요구가 있으면 `RECONSIDER_DT`(요구일)·`RECONSIDER_RSLN_DT`(다시 표결한 날)·`RECONSIDER_RSLT`(그 결과). 법령은 `{ shortTitle?, effectiveDates[] }`. 인증값이 든 링크는 넣지 않는다(법제처 상세 링크에는 OC 가 붙는다). API 응답에는 싣지 않는다 |
+| firstSeenAt / lastSeenAt / lastChangedAt | datetime / datetime / datetime? | 처음 본 때, 마지막으로 원천에서 본 때(값이 같아도 수집마다 묶어 찍는다), 마지막으로 값이 바뀐 때(처음 넣은 뒤 바뀐 적이 없으면 null) |
+
+유일 `[source, externalId]`, 인덱스 `[docType, proposedDate]`·`[docType, promulgatedDate]`·`[lawNameKey]`·`[externalLawId]`·`[effectiveDate]`. FK 는 없다.
+수집은 그 원천의 저장된 `(externalId, fingerprint, stage)` 만 읽어 메모리에서 견주고, 새 문서는 500건씩 묶어 넣고 바뀐 문서만 고친다(국회 법률안은 2만 건이 넘는다). 문서를 지우는 경로는 없다 — 원천 목록에서 빠진 문서는 `lastSeenAt` 만 멈춘다. 법제처의 '시행 예정' 목록에서만 다시 본 판은 고치지 않는다(그 목록은 조회 기간 안의 시행일만 줘서, 공포 때 받은 가장 이른 시행일을 뒤 날짜로 덮게 된다).
+
+#### RegulatoryChangeEvent (`regulatory_change_events`) — 입법 동향 변경 기록, 테넌트 공용 ✅ 구현됨 (T-241)
+회사별 맞추기(T-242)의 입력이다.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| id | uuid PK | |
+| documentId | uuid FK → RegulatoryDocument (cascade) | |
+| kind | string | `new`(처음 본 문서 — 제안일(법률안)·공포일(법령)이 오늘에서 30일 안일 때만) / `stage`(저장된 단계가 바뀜) |
+| fromStage / toStage | string? / string | `new` 는 `fromStage` 가 비어 있다 |
+| changes | json? | `stage` 에만 — 바뀐 칸의 앞뒤 값 `{ 칸: [앞, 뒤] }`(날짜는 `YYYY-MM-DD`) |
+| detectedAt | datetime | |
+| runId | uuid FK? → RegulatoryIngestionRun (SetNull) | 만든 수집 실행 |
+| matchedAt | datetime? | 회사별 맞추기를 마친 때 — `law_change_events.amendments_processed_at` 과 같은 꼴. 비어 있으면 다음 맞추기가 다시 본다. 이 기록이 닿은 회사 가운데 실패한 곳이 있으면 찍지 않는다 |
+
+인덱스 `[documentId, detectedAt]`·`[matchedAt]`·`[detectedAt]`. 단계는 그대로이고 다른 칸(소관위·제목 등)만 바뀐 문서는 문서만 고치고 기록을 만들지 않는다. 처음 수집 때 들어오는 30일 밖의 지난 문서도 저장만 하고 기록을 만들지 않는다 — 알림이 쏟아지지 않게.
+
+#### RegulatoryIngestionRun (`regulatory_ingestion_runs`) — 입법 동향 수집 실행 기록, 테넌트 공용 ✅ 구현됨 (T-241)
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| id | uuid PK | |
+| source | string | 원천마다 한 행 |
+| trigger | string | `schedule`(서버 cron → CLI `dist/regulatory/regulatory.cli.js`) / `manual`(통합 관리자 화면) |
+| status | string (기본 `running`) | `running` / `succeeded`(0건 포함) / `failed`(받지 못함 — 문서·변경 기록을 하나도 쓰지 않았다. 인증키가 있는데 거절되거나 견본 응답 5건만 온 것도 여기다) / `not_configured`(인증값이 서버에 없어 부르지 않음 — 화면의 '설정 필요') |
+| triggeredBy | string? | 수동 실행한 사용자 id. FK 는 없다 |
+| startedAt / finishedAt | datetime / datetime? | `startedAt` 은 그 원천을 받기 시작한 때다 — 앞 원천을 기다린 시간은 빼고, 30분 중단 판정도 여기서 센다 |
+| fetchedCount / newCount / changedCount / eventCount | int (기본 0) | 원천에서 받은 행(국회는 재의요구 행 포함) / 처음 본 문서 / 값이 바뀐 문서 / 만든 변경 기록 |
+| error | text? | 화면에 보여도 되는 사유 — 정해 둔 문구와 상태·결과 코드만 싣는다. 원문·인증값·요청 주소는 서버 로그에만 |
+| detail | json? | 점검 수치. 국회는 대수·전체 건수·쪽 수·캐시에서 읽은 쪽·다시 부른 횟수·처음부터 다시 받은 횟수, 원안에 합친 재의요구 행(`returned`)·읽지 못한 행(`skipped`), 형식이 바뀐 목록을 가르는 수치(`unreadableDates`·`undated`·`regressed`). 같은 의안ID 가 겹쳐 실패했으면 `repeated`(다섯 건까지)가 더 있다. 법제처는 공포·시행 예정 두 목록의 기간·건수·쪽 수와 캐시·다시 부른 횟수, `skipped`·`undated`·`regressed`. API 응답에는 싣지 않는다 |
+
+인덱스 `[source, startedAt]`. 겹친 실행은 원천마다 advisory lock(`regulatory-ingest:<source>`)과 '진행 중' 확인으로 막고(청한 원천 가운데 하나라도 진행 중이면 409), 30분 넘게 `running` 인 행은 다음 실행이 '중단됨'(`failed`)으로 닫는다. 문서·변경 기록 쓰기와 이 행의 `succeeded` 는 한 트랜잭션이다 — 중단으로 닫힌 실행이 뒤늦게 끝나면 쓴 것까지 되돌린다. 법령 동기화 기록(`LawSyncRun`)과 같은 관례다.
+
+#### RegulatoryWatchKeyword (`regulatory_watch_keywords`) — 관심 키워드 ⚠️ 테넌트별 ✅ 구현됨 (T-242)
+tenantId FK(cascade), keyword(보이지 않는 글자를 떼고 사이 공백을 하나로 줄인 뒤 앞뒤를 뗀 값, 2~30자), keywordKey(`compareKey(keyword)` — 2자 이상이어야 한다. 같은 회사에서 키가 같으면 같은 키워드다), createdBy?(등록한 사용자 id, FK 없음), createdAt.
+유일 `[tenantId, keywordKey]`. 회사마다 30개까지는 서비스가 센다(DB 제약이 아니다). 고치는 경로는 없고 지우면 행만 지워진다 — 이 키워드로 이미 만든 검토 항목과 그 까닭은 남는다. 키워드를 더하면 같은 트랜잭션에서 최근 90일 문서에 맞춰 검토 항목을 만든다(알림 없음).
+
+#### RegulatoryReviewItem (`regulatory_review_items`) — 입법 동향 검토 항목 ⚠️ 테넌트별 ✅ 구현됨 (T-242)
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| id | uuid PK | |
+| tenantId | uuid FK → Tenant (cascade) | **누락 금지** |
+| documentId | uuid FK → RegulatoryDocument (cascade) | 공용 문서. (회사, 문서)마다 한 행 |
+| matchReasons | json | 닿은 까닭 `[{ type: 'law', lawId, lawName, links, mentions } \| { type: 'keyword', keyword } \| { type: 'manual' }]`. 법령 까닭의 `links`·`mentions` 는 맞춘 때의 연결 수(확정·추천)·언급 조문 수다. 새 까닭은 뒤에 붙이고 있던 것은 빼지 않는다 |
+| suggestedAction | string | `amend`(개정 검토 — 법령 까닭이 있을 때) / `enact`(제정 검토 — 법령 까닭이 없고 제정일 때) / `check`(내용 확인). 까닭이 더해지면 맞추기가 다시 정한다 |
+| state | string (기본 `open`) | `open` 확인 전 / `reviewing` 검토 중 / `done` 검토 완료 / `dismissed` 해당 없음. 맞추기는 `dismissed` 항목을 건드리지 않는다 |
+| memo | text? | 담당자 메모(2,000자까지) |
+| updatedBy | string? | 마지막으로 상태·메모를 고쳤거나 직접 담은 사용자 id. FK 는 없다 — 응답의 이름은 이 회사 사용자 가운데서만 찾는다 |
+| stageChangedAt | datetime? | 항목을 만든 뒤 문서의 단계가 바뀐 때 — 화면의 '단계 바뀜' 표시. 사람이 항목을 고치면 지운다 |
+| stageSeenAt | datetime? | 맞추기가 이 항목에서 이미 다룬 단계 변경 기록의 감지 시각 — 같은 변경을 다시 표시·알림하지 않는 기준이다(비어 있으면 만든 때가 기준). 사람이 고쳐도 지우지 않고, '해당 없음'에서 되살리면 그때로 올린다(그동안의 변경은 본 것으로 둔다). 응답에는 싣지 않는다. 뒤에 더한 칸이다(마이그레이션 `20261219234300_regulatory_item_stage_seen`) — 표시 칸(`stageChangedAt`) 하나에 기준까지 맡기면, 사람이 항목을 고친 사이 아직 알리지 않은 단계 변경이 사라진다 |
+| createdAt / updatedAt | datetime | `updatedAt` 은 사람이 마지막으로 고친 때다 — 맞추기와 키워드 소급은 올리지 않는다 |
+
+유일 `[tenantId, documentId]`, 인덱스 `[tenantId, state, createdAt]`·`[documentId]`(맞추기가 단계가 바뀐 문서를 담아 둔 회사를 문서 id 로만 찾는다 — 유일 색인은 회사 id 가 앞이라 쓰지 못한다. 2026-12-21 `20261221020000_regulatory_item_document_index`). 지우는 경로는 없다('해당 없음'으로 둔다).
+검토 항목은 알림과 목록일 뿐 규정을 바꾸지 않고 개정 후보도 만들지 않는다(ADR-0030). 맞추기와 키워드 소급은 폐기된 법률안으로 새 항목을 만들지 않는다(담당자가 직접 담는 것은 된다). 같은 회사의 쓰기(맞추기, 키워드 추가·삭제와 소급, 직접 담기, 상태·메모 고치기)는 회사 단위 advisory lock(`regulatory:<tenantId>`)으로 한 줄로 서고, 항목 쓰기와 그 회사의 알림(`legislative_trend`)은 한 트랜잭션이다.
+
+### 3.6 S15 마이그레이션 — 반영 순서와 반영 전 행 (2026-12-20)
+
+Prisma 는 이름(시각) 순으로 반영한다. 여섯 모두 표·칸·색인을 더하기만 하고 기존 칸을 바꾸거나 지우지 않는다. 2026-12-21 기준 운영 DB 에는 반영 전이다.
+
+| 순서 | 마이그레이션 | 하는 일 | 반영 전 행 |
+|---|---|---|---|
+| 1 | `20261219230000_law_mentions` | `law_mentions` 표(T-165) | 채우지 않는다. 기존 조문의 언급은 찾기(조문 하나·규정 전체)를 다시 돌려야 생기고, 그 전까지 확인 필요 알림(T-240)과 입법 동향 맞추기(T-242)는 언급으로는 그 회사에 닿지 않는다. 그래서 배포 때 마이그레이션 뒤 모든 회사의 기존 조문을 한 번 훑는다(2026-12-21, T-249 — 런북 7-5 2-1a, `scripts/oracle/law-find-backfill.sh` 가 api 컨테이너에서 `node dist/law-links/law-find-backfill.cli.js` 를 돌린다. 알림·개정 후보는 만들지 않는다) |
+| 2 | `20261219231000_law_link_suggest_source` | `law_links` 에 `suggest_source`·`suggest_detail`·`confirm_method`(T-166) | `suggest_source` 는 신뢰도가 있으면 `pattern`, 없으면 `person`(신뢰도는 자동 추천만 쓴다). `confirm_method` 는 확정된 연결만 `single`(한꺼번에 확정은 이 판부터 생겼다), 추천·반려는 비워 둔다. `suggest_detail` 은 비워 둔다 — 그래서 마이그레이션 직후에는 반영 전 추천을 명시 인용으로 보지 않아 한꺼번에 확정되지 않는다. 2-1a 의 일괄 찾기나 규정 화면의 찾기가 같은 인용을 다시 찾으면 그 인용의 값으로 채운다(2026-12-21, T-249 — 3.3 `LawLink`). 채운 값이 명시 인용이면 한꺼번에 확정 대상이 되고(확정 때 지금 글로 다시 잰다), 범위·열거 등이면 하나씩 확정한다. 근거 문구를 고쳤거나, 그 인용이 지금 찾기가 읽는 판·메모에 없거나(승인 전 초안에만 있던 인용 포함 — T-156), 이름과 조 번호 사이에서 줄이 바뀐 글이거나, 법령에서 사라진 조항(T-124)에 걸린 추천은 채워지지 않고 하나씩 확정한다 |
+| 3 | `20261219232000_regulatory_trends` | 입법 동향 표 다섯(T-241·T-242) — 공용 셋(`regulatory_documents`·`regulatory_change_events`·`regulatory_ingestion_runs`)과 회사별 둘(`regulatory_watch_keywords`·`regulatory_review_items`) | 새 표다. 첫 수집이 문서를 채운다(30일 밖의 지난 문서는 변경 기록 없이 저장만) |
+| 4 | `20261219233000_regulatory_plenary_date` | `regulatory_documents.plenary_date` | 칸만 더한다(채우는 문장 없음) |
+| 5 | `20261219234300_regulatory_item_stage_seen` | `regulatory_review_items.stage_seen_at` | 표시했거나 사람이 고친 적이 있는 항목(`stage_changed_at` 이 있거나 `updated_at > created_at`)만 `GREATEST(stage_changed_at, updated_at)` 로 채운다 — 이 칸 전에 알린 변경을 다시 알리지 않게. 만든 뒤 손대지 않은 항목은 비워 둔다(만든 때가 기준) |
+| 6 | `20261221020000_regulatory_item_document_index` | `regulatory_review_items(document_id)` 색인 | 색인만 만든다(자료는 바뀌지 않는다). 표가 비어 있거나 작을 때라 잠깐이면 끝난다 |
+
+운영처럼 3~5 를 한 번에 반영하면 검토 항목 표가 방금 만들어져 비어 있으므로 5 가 채울 행은 없다. 5 의 채우기는 앞 마이그레이션까지 반영된 개발·시험 DB 에서만 행을 바꾼다. 반영 전 행을 채우는 마이그레이션은 2 와 5 둘뿐이다.
 
 ## 4. 참고
 - 모든 타임스탬프는 `createdAt`(default now) / `updatedAt`(@updatedAt) 패턴 일관 적용
