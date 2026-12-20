@@ -13,7 +13,7 @@ export const HEADSUP_NAMED = 3;
 
 /** 한 회사의 대상 — 조문 id 와 눌렀을 때 펼칠 변경 */
 export type HeadsUpTarget = {
-  /** 바뀐 조항(그 위 조·항 포함)에 추천 연결이 걸린 조문 */
+  /** 바뀐 조항(그 위 조·항 포함)에 추천 연결이 걸린 조문 — 같은 변경에 확정 연결도 닿는 조문은 뺀 것 */
   suggested: string[];
   /** 이 법령을 조 번호 없이 언급한 조문 — 이 판의 변경에 닿는 연결이 걸린 조문은 뺀 것 */
   mentions: string[];
@@ -40,10 +40,18 @@ export function headsUpTarget(args: {
   mentionArticleIds: string[];
 }): HeadsUpTarget | null {
   const reached = args.reachedOf(args.eventIds);
-  const suggested = [...reached.suggested];
+  // 추천 쪽에 세는 조문은 그 추천을 확정하면 후보가 새로 생기는 조문뿐이다. 후보는 변경·조문마다 하나라서, 같은 변경에 확정 연결도
+  // 닿는 조문은 이 판의 동기화가 이미 후보를 만들었고 그 변경으로는 추천을 확정해도 새 후보가 없다 — '확정해야 후보가 만들어집니다'가
+  // 틀린 안내가 된다(최종 검토 12/21). 다른 변경에만 추천이 닿으면 센다. 법령 화면의 '확인 필요' 수(law-link-reach)는 그대로 둔다
+  const open = (id: string) => {
+    const r = args.reachedOf([id]);
+    return [...r.suggested].filter((a) => !r.confirmed.has(a));
+  };
+  const byEvent = args.eventIds.map((id) => ({ id, open: open(id) }));
+  const suggested = [...new Set(byEvent.flatMap((e) => e.open))];
   const mentions = [...new Set(args.mentionArticleIds)].filter((id) => !reached.suggested.has(id) && !reached.confirmed.has(id));
   if (!suggested.length && !mentions.length) return null;
-  const first = suggested.length ? args.eventIds.find((id) => args.reachedOf([id]).suggested.size > 0) : undefined;
+  const first = byEvent.find((e) => e.open.length > 0)?.id;
   return { suggested, mentions, eventId: first ?? args.eventIds[0] };
 }
 

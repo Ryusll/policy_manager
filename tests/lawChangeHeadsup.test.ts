@@ -71,6 +71,26 @@ describe('한 회사의 대상 — 조문으로 세고, 언급에서는 이 판�
     expect(headsUpTarget({ eventIds, reachedOf: none, mentionArticleIds: [] })).toBeNull();
     expect(headsUpTarget({ eventIds, reachedOf: confirmedOnly, mentionArticleIds: ['c'] })).toBeNull();
   });
+
+  describe('같은 조문에 확정 연결과 추천 연결이 함께 있을 때 (최종 검토 12/21)', () => {
+    // e2 가 조문 x 에 확정(제60조)과 추천(제60조제1항)으로 함께 닿는다 — 후보는 변경·조문마다 하나라 x 는 e2 로 이미 후보가 생겼다
+    const both = (ids: string[]) => ({ suggested: at(ids, { e2: ['a', 'x'], e3: ['b'] }), confirmed: at(ids, { e2: ['x'] }) });
+
+    it('같은 변경에 확정 연결도 닿는 조문은 추천 쪽에 세지 않는다 — 확정해도 새 후보가 없다', () => {
+      expect(headsUpTarget({ eventIds, reachedOf: both, mentionArticleIds: [] })).toEqual({ suggested: ['a', 'b'], mentions: [], eventId: 'e2' });
+    });
+
+    it('추천이 다른 변경에도 닿으면 센다 — 그 변경으로는 아직 후보가 없어 확정하면 생긴다', () => {
+      const other = (ids: string[]) => ({ suggested: at(ids, { e2: ['x'], e3: ['x'] }), confirmed: at(ids, { e2: ['x'] }) });
+      expect(headsUpTarget({ eventIds, reachedOf: other, mentionArticleIds: [] })).toEqual({ suggested: ['x'], mentions: [], eventId: 'e3' });
+    });
+
+    it('겹친 조문뿐이면 보내지 않는다. 펼칠 변경은 셀 추천이 닿는 첫 변경이고, 겹친 조문의 언급은 여전히 빼고 센다', () => {
+      const only = (ids: string[]) => ({ suggested: at(ids, { e2: ['x'] }), confirmed: at(ids, { e2: ['x'] }) });
+      expect(headsUpTarget({ eventIds, reachedOf: only, mentionArticleIds: ['x'] })).toBeNull();
+      expect(headsUpTarget({ eventIds, reachedOf: only, mentionArticleIds: ['x', 'm1'] })).toEqual({ suggested: [], mentions: ['m1'], eventId: 'e1' });
+    });
+  });
 });
 
 /**

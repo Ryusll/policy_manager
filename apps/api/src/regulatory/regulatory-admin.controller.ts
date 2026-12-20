@@ -32,7 +32,7 @@ export class RegulatoryAdminController {
   @Post('run')
   @HttpCode(200)
   @ApiOperation({ summary: '입법 동향 지금 수집 — source 를 주면 그 원천만. 이미 진행 중이면 409' })
-  run(@Request() req: any, @Body() dto: RunRegulatoryIngestDto) {
+  run(@Request() req: HttpRequest & { user: { id: string } }, @Body() dto: RunRegulatoryIngestDto) {
     assertObjectBody(req);
     return this.ingest.run({ trigger: 'manual', sources: dto.source ? [dto.source] : undefined, triggeredBy: req.user.id });
   }
