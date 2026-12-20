@@ -173,7 +173,8 @@ export async function impactCounts(
 
 /**
  * 닿는 조항에 걸린 연결로 조문 수를 센다. 확정 연결이 있는 조문의 추천 연결도 확인 필요로 센다 — 조 단위로
- * 확정된 조문의 항 단위 추천은 확정하면 바뀐 항에 바로 닿는(상위 조항 표시가 풀리는) 연결이라 감추지 않는다
+ * 확정된 조문의 항 단위 추천은 확정하면 바뀐 항에 바로 닿는 연결이라 감추지 않는다. 다음 개정부터 영향 조회가 그 가까운
+ * 연결로 찾아 후보에 상위 조항 표시가 붙지 않는다(이미 만든 후보의 표시는 만들 때 저장돼 그대로다)
  */
 export function countArticles(
   links: Array<{ lawArticleId: string; articleId: string; confirmState: string }>,

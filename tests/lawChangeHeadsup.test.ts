@@ -73,7 +73,7 @@ describe('한 회사의 대상 — 조문으로 세고, 언급에서는 이 판�
   });
 
   describe('같은 조문에 확정 연결과 추천 연결이 함께 있을 때 (최종 검토 12/21)', () => {
-    // e2 가 조문 x 에 확정(제60조)과 추천(제60조제1항)으로 함께 닿는다 — 후보는 변경·조문마다 하나라 x 는 e2 로 이미 후보가 생겼다
+    // e2 가 조문 x 에 확정(제60조)과 추천(제60조제1항)으로 함께 닿는다 — 자동 생성은 (회사, 변경, 조문)마다 한 번이라 x 의 e2 후보는 확정 연결 쪽 몫이다
     const both = (ids: string[]) => ({ suggested: at(ids, { e2: ['a', 'x'], e3: ['b'] }), confirmed: at(ids, { e2: ['x'] }) });
 
     it('같은 변경에 확정 연결도 닿는 조문은 추천 쪽에 세지 않는다 — 확정해도 새 후보가 없다', () => {
@@ -267,7 +267,8 @@ describe('언급한 조문에 같은 법령의 연결이 함께 걸려 있을 �
 
 /**
  * 최종 검토(12/21) — 한 조문에 조 머리 확정(제60조)과 항 추천(제60조제1항)이 함께 걸린 실제 모양을 연결 행으로 돌린다. 제60조제1항
- * 개정(e601)은 위 조항 확정으로 그 조문에 닿아 동기화가 후보를 만든다 — 그 추천은 그 변경으로는 세지 않는다(law-change-headsup-rules).
+ * 개정(e601)은 위 조항 확정으로 그 조문에 닿는다 — 그 변경의 후보는 확정 연결 쪽 몫이라 그 추천은 그 변경으로는 세지 않는다
+ * (law-change-headsup-rules, 대장 D-33).
  */
 describe('한 조문에 조 머리 확정과 항 추천이 함께 걸린 회사 — 실제 연결로 (최종 검토 12/21)', () => {
   const withOverlap = (extra: FakeLink[] = []) => {
@@ -296,6 +297,19 @@ describe('한 조문에 조 머리 확정과 항 추천이 함께 걸린 회사 
     const plan = await planHeadsUp(fakeDb(data).prisma, ANCHOR);
     expect(plan.rows.filter((r) => r.tenantId === 'O')).toEqual([]);
     expect(plan.tenants).toBe(4);
+  });
+
+  it('변경마다 가른다 — 항 확정(제60조제1항)과 조 머리 추천(제60조)이 한 조문에 걸리면, 확정이 닿지 않는 제60조제2항 변경으로 센다', async () => {
+    const data = seed();
+    data.lawArticles.push({ id: 'la602', lawId: 'L', nodeKey: '60/2/' });
+    data.events.push({ ...data.events[0], id: 'e602', nodeKey: '60/2/', lawArticleId: 'la602' });
+    data.articles.push(art('aP1', 'P', '취업규칙', 40, '연장근로'));
+    data.links.push(link('P', 'aP1', 'la601', 'confirmed'), link('P', 'aP1', 'la60', 'suggested'));
+    data.users.push({ id: 'P-admin', tenantId: 'P', role: 'admin' });
+    const { rows } = await planHeadsUp(fakeDb(data).prisma, ANCHOR);
+    expect(bodyOf(rows, 'P-admin')).toEqual([VERSION_LINE, '바뀐 조항에 추천 연결이 걸린 우리 조문 1곳: 취업규칙 제40조(연장근로)', '연결을 확정해야 개정 후보가 만들어집니다.']);
+    // 제60조제1항 변경(e601)에는 같은 조문의 확정이 닿아 세지 않는다 — 펼칠 변경은 그 뒤의 e602
+    expect(linkOf(rows, 'P-admin')).toBe('/laws/L?change=e602');
   });
 });
 
