@@ -7,10 +7,12 @@ import { PolicyImportService } from './policy-import.service';
 import { PoliciesController } from './policies.controller';
 import { AuditModule } from '../audit/audit.module';
 import { VariablesModule } from '../variables/variables.module';
+import { LawLinksModule } from '../law-links/law-links.module';
 import { POLICY_IMPORT_BODY_LIMIT, POLICY_IMPORT_MEDIA_TYPE } from './policy-import.dto';
 
 @Module({
-  imports: [AuditModule, VariablesModule],
+  // LawLinksModule — 텍스트 가져오기 뒤 법령 인용 찾기(T-166). 그 모듈은 이 모듈을 가져오지 않는다(순환 없음)
+  imports: [AuditModule, VariablesModule, LawLinksModule],
   providers: [PoliciesService, PolicyPdfService, PolicyHwpxService, PolicyImportService],
   controllers: [PoliciesController],
   exports: [PoliciesService],

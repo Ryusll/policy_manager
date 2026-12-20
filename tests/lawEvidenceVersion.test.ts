@@ -91,6 +91,17 @@ describe('pickEvidenceVersion — 원천 판 고르기 (T-177)', () => {
   });
 });
 
+describe('pickEvidenceVersion — 공백 지운 본문을 판마다 한 번만 만든다 (T-165 검토 반영)', () => {
+  it('같은 판 객체로 여러 번 물어도, 그 사이 본문이 바뀌면 바뀐 본문으로 답한다', () => {
+    const one = [v('m1', 1, 'published', '2024-01-01', '연차휴가는 20일로 한다.')];
+    expect(pickEvidenceVersion(one, '20일로 한다', TODAY)).toBe('m1');
+    expect(pickEvidenceVersion(one, '25일로 한다', TODAY)).toBeNull();
+    one[0].content = '연차휴가는 25일로 한다.';
+    expect(pickEvidenceVersion(one, '25일로 한다', TODAY)).toBe('m1');
+    expect(pickEvidenceVersion(one, '20일로 한다', TODAY)).toBeNull();
+  });
+});
+
 describe('evidenceInContent — 근거 문구가 이 본문에 있나 (T-177, 화면 알림의 기준)', () => {
   it('공백 무시 포함, 찾을 수 없는 문구(빈·짧은)는 null', () => {
     expect(evidenceInContent('연차휴가는 20일로 한다.', '연차휴가는\n20일로')).toBe(true);

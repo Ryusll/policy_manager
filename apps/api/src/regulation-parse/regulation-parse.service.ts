@@ -13,6 +13,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { LawGoKrService } from '../lawgokr/lawgokr.service';
 import { AuditService } from '../audit/audit.service';
 import { VariablesService } from '../variables/variables.service';
+import { LawLinksPolicyService } from '../law-links/law-links-policy.service';
 import { formatJo } from '../common/article-label';
 import { policyUploadDir } from '../policies/upload-path';
 import { buildStoredName, decodeMultipartFilename } from '../policies/upload-name';
@@ -74,6 +75,7 @@ export class RegulationParseService {
     private lawGoKrService: LawGoKrService,
     private audit: AuditService,
     private variables: VariablesService,
+    private lawLinkFinder: LawLinksPolicyService,
   ) {}
 
   /** 등록하지 않고 버려진 세션의 원문 PDF를 지운다(업로드할 때마다 가볍게 청소) */
@@ -441,6 +443,8 @@ export class RegulationParseService {
       }
     }
 
+    // 규정이 저장된 뒤 법령 인용을 찾아 추천까지만 만든다(T-166, SRS LAW-26) — 기다리지 않고, 찾기가 실패해도 가져오기는 성공이다
+    this.lawLinkFinder.scanAfterImport(tenantId, policyId);
     return { policyId, sessionId: id, articleCount: plan.rows.length };
   }
 }

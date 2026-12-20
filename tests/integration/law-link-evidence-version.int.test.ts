@@ -159,11 +159,16 @@ describe('T-177 법령 관계 근거 문구의 원천 판', () => {
     expect((await patch(`/law-links/${made.id}`, { evidenceText: '회사 메모' })).body.evidenceVersionId).toBeNull(); // 본문 밖 문구로 바꾸면 비운다
   });
 
-  it('자동 추천 — 인용을 담은 판을 같은 규칙으로: 시행 판 먼저, 초안에만 있으면 초안, 메모에만 있으면 없음 (T-177)', async () => {
+  it('자동 추천 — 시행 중인 판의 인용만 추천하고(T-156) 원천은 같은 규칙으로: 시행 판 먼저, 메모에만 있으면 없음 (T-177)', async () => {
     const res = await post('/law-links/suggest', { articleId: A.S });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const got = Object.fromEntries(res.body.created.map((l: any) => [l.evidenceText, l.evidenceVersionId]));
-    expect(got).toEqual({ [`「${lawName}」 제5조`]: v.s1, [`「${lawName}」 제6조`]: v.s2, [`「${lawName}」 제7조`]: null });
+    // 초안(s2)에만 있는 제6조 인용은 추천하지 않는다 — 오늘 시행 중인 판(s1)을 훑는다(T-156). 승인 전 초안의 인용으로 추천하면
+    // 초안이 반려될 때 근거가 사라진다
+    expect(got).toEqual({ [`「${lawName}」 제5조`]: v.s1, [`「${lawName}」 제7조`]: null });
+    expect(res.body.scannedVersion).toEqual({ id: v.s1, versionNum: 1, basis: 'current' });
+    // 초안에만 있는 문구를 근거로 사람이 직접 이으면 원천은 그 초안이다 — 아래 마이그레이션 대조가 '초안의 인용'(s2)도 보게 남긴다
+    expect((await link('10', A.S, `「${lawName}」 제6조도 본다`)).evidenceVersionId).toBe(v.s2);
     expect(res.body.created.every((l: any) => l.confirmState === 'suggested')).toBe(true);
     // 법령조항 id 순으로 넣는다 — 같은 조문에 추천이 겹쳐도 같은 순서로 유일 색인을 잡는다
     const order = res.body.created.map((l: any) => l.lawArticleId);

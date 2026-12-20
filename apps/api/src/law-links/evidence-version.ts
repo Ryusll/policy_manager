@@ -72,11 +72,25 @@ export function currentVersionOf<T extends Pick<VersionForEvidence, 'id' | 'vers
   return asOfState(picked, today) === 'in_force' ? picked : null;
 }
 
+/**
+ * 판 본문에서 공백을 지운 꼴 — 판 객체마다 한 번만 만든다. 자동 찾기는 한 조문의 인용마다 같은 판들로 원천을 고르는데, 그때마다 본문을
+ * 다시 지우면 인용 수 × 판 수 × 본문 길이만큼 걸린다(20만 자 본문에 인용 1,500개면 조문을 잡은 트랜잭션 안에서 십여 초). 본문이
+ * 바뀐 객체는 다시 만든다. 판 객체가 사라지면 함께 사라진다
+ */
+const compactContents = new WeakMap<VersionForEvidence, { content: string; compact: string }>();
+function compactContentOf(version: VersionForEvidence): string {
+  const kept = compactContents.get(version);
+  if (kept && kept.content === version.content) return kept.compact;
+  const compact = compactEvidence(version.content);
+  compactContents.set(version, { content: version.content, compact });
+  return compact;
+}
+
 /** 근거 문구의 원천 판 id. 근거 문구가 비었거나 짧거나 어느 판 본문에도 없으면 null */
 export function pickEvidenceVersion(versions: VersionForEvidence[], evidence: string | null | undefined, today: Date): string | null {
   const ev = searchableEvidence(evidence);
   if (ev === null) return null;
-  const holding = versions.filter((v) => compactEvidence(v.content).includes(ev));
+  const holding = versions.filter((v) => compactContentOf(v).includes(ev));
   if (!holding.length) return null;
   const current = currentVersionOf(versions, today);
   if (current && holding.some((v) => v.id === current.id)) return current.id;

@@ -19,6 +19,7 @@ import { linkReachWhere, linkReachesEvent } from '../apps/api/src/law-changes/la
 import { ourLinks } from '../apps/api/src/law-links/our-links';
 import { AmendmentCatchupService } from '../apps/api/src/amendments/amendment-catchup.service';
 import { LawLinksService } from '../apps/api/src/law-links/law-links.service';
+import type { LawFindService } from '../apps/api/src/law-links/law-find.service';
 import type { AmendmentsService } from '../apps/api/src/amendments/amendments.service';
 import type { PrismaService } from '../apps/api/src/common/prisma/prisma.service';
 
@@ -189,14 +190,20 @@ describe('연결이 닿는 변경 — 그 조항과 아래 조항 (T-149)', () =
 describe('연결을 확정할 때만 후보를 만든다 — 법령 관계 수정 (T-149)', () => {
   const setup = (confirmState: 'suggested' | 'confirmed' | 'rejected') => {
     const existing = { id: 'link-1', tenantId: 't1', articleId: 'art-1', confirmState, evidenceText: null, evidenceVersionId: null, evidenceFromBody: false };
-    const prisma = {
-      lawLink: {
-        findFirst: vi.fn(() => Promise.resolve(existing)),
-        update: vi.fn(({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => Promise.resolve({ ...existing, ...data, id: where.id })),
-      },
+    const lawLink = {
+      findFirst: vi.fn(() => Promise.resolve(existing)),
+      update: vi.fn(({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => Promise.resolve({ ...existing, ...data, id: where.id })),
     };
+    // 고치기는 연결 행을 잡은 뒤의 상태로 확정 여부를 가른다(T-166) — 여기서는 잡은 뒤에도 읽힌 상태 그대로다
+    const tx = {
+      lawLink,
+      $queryRaw: vi.fn((strings: TemplateStringsArray) => Promise.resolve(strings.join('?').includes('FROM law_links') ? [{ id: 'link-1', confirmState }] : [{ prev: '0' }])),
+      $executeRaw: vi.fn(() => Promise.resolve(1)),
+    };
+    const prisma = { lawLink, $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)) };
     const catchup = { afterLinksConfirmed: vi.fn(() => Promise.resolve()) };
-    const svc = new LawLinksService(prisma as unknown as PrismaService, catchup as unknown as AmendmentCatchupService);
+    // 세 번째 인자는 인용 찾기(T-165) — 확정 흐름은 쓰지 않는다
+    const svc = new LawLinksService(prisma as unknown as PrismaService, catchup as unknown as AmendmentCatchupService, {} as LawFindService);
     return { svc, prisma, catchup };
   };
 
@@ -392,9 +399,9 @@ describe('확정 뒤 후보를 못 만들면 — 확정은 그대로, 실패는 
   it('통째로 실패해도 요청을 깨지 않고 실패 알림을 남기며, 실패 알림마저 못 써도 던지지 않는다', async () => {
     const { svc, prisma, rows } = setup();
     vi.spyOn(svc, 'forConfirmedLinks').mockRejectedValue(new Error('db down'));
-    await expect(svc.afterLinksConfirmed('t1', ['l1'], 'u1')).resolves.toBeUndefined();
+    await expect(svc.afterLinksConfirmed('t1', ['l1'], 'u1')).resolves.toEqual({ created: 0, failed: true });
     expect(rows()).toEqual([expect.objectContaining({ link: '/laws' })]);
     prisma.userNotification.createMany.mockImplementation(() => Promise.reject(new Error('still down')));
-    await expect(svc.afterLinksConfirmed('t1', ['l1'], 'u1')).resolves.toBeUndefined();
+    await expect(svc.afterLinksConfirmed('t1', ['l1'], 'u1')).resolves.toEqual({ created: 0, failed: true });
   });
 });

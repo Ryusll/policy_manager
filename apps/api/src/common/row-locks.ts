@@ -45,6 +45,7 @@ export const TX_BUSY_MESSAGE = '요청이 몰려 처리를 시작하지 못했�
 export const VARIABLE_BUSY_MESSAGE = '다른 작업이 이 변수를 쓰는 중입니다 — 잠시 뒤 다시 시도하세요.';
 export const TENANT_BUSY_MESSAGE = '다른 사람이 규정을 등록하는 중입니다 — 잠시 뒤 다시 시도하세요.';
 export const LAW_BUSY_MESSAGE = '다른 작업이 이 법령을 저장하는 중입니다 — 잠시 뒤 다시 시도하세요.';
+export const LINK_BUSY_MESSAGE = '다른 사람이 같은 법령 연결을 확정하는 중입니다 — 잠시 뒤 다시 시도하세요.';
 
 /**
  * 잠금을 정해진 시간 안에 못 잡았다 — 409(잠시 뒤 다시). 어느 잠금을 얼마나 기다렸는지 들고 있어 전역 필터가 경고로 남긴다
@@ -240,6 +241,25 @@ export async function shareParseSessionRow(tx: Tx, sessionId: string, waitMs = L
 /** 변수 행 — 값 고치기끼리, 그리고 승인 때 값 재확인(FOR SHARE)과 줄 선다. 연결 insert(FK)는 막지 않는다 */
 export async function lockVariableRow(tx: Tx, variableId: string, waitMs = LOCK_WAIT_MS) {
   await acquire(tx, 'variable', waitMs, () => tx.$queryRaw`SELECT id FROM variables WHERE id = ${variableId} FOR NO KEY UPDATE`, VARIABLE_BUSY_MESSAGE);
+}
+
+/**
+ * 법령 연결(T-166, 한꺼번에 확정·하나씩 고치기) — 늘 id 순으로 잡고, 잡은 뒤의 확정 상태를 돌려준다. 두 사람이 같은 추천을 동시에 확정하면
+ * 뒤에 선 쪽은 이미 확정된 것을 보고 건너뛴다(확정한 사람·때를 덮어쓰지 않고 개정 후보 만들기를 두 번 부르지 않는다). 조문·판은
+ * 잡지 않는다 — 연결은 맨 끝 순서라 근거 문구의 원천을 쓰는 길(조문 → 판 → 연결)과 엇갈리지 않는다. 그 사이 지워진 연결은 빠진다
+ */
+export async function lockLawLinkRows(tx: Tx, linkIds: string[], waitMs = LOCK_WAIT_MS): Promise<{ id: string; confirmState: string }[]> {
+  if (!linkIds.length) return [];
+  const ids = [...new Set(linkIds)].sort();
+  return acquire(
+    tx,
+    'law-links',
+    waitMs,
+    () =>
+      tx.$queryRaw<{ id: string; confirmState: string }[]>`
+        SELECT id, confirm_state::text AS "confirmState" FROM law_links WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR NO KEY UPDATE`,
+    LINK_BUSY_MESSAGE,
+  );
 }
 
 /**

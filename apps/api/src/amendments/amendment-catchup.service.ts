@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { todayDateOnly } from '../common/date-only';
-import { ourLinks } from '../law-links/our-links';
+import { confirmedLinks, ourLinks } from '../law-links/our-links';
 import { linkReachesEvent, linkReachWhere, reachOfEvents } from '../law-changes/law-link-reach';
 import { closestPerArticle } from '../laws/law-node-key';
 import { AmendmentsService } from './amendments.service';
@@ -26,7 +26,10 @@ export type CatchupWork = { eventId: string; articleIds: string[]; linkIds?: str
 export type CatchupTarget = CatchupWork & { tenantId: string; reasons: Record<string, CatchupReason> };
 /** failed — 만들지 못한 변경 id. notifyFailed — 후보는 만들었는데 묶음 알림을 쓰지 못했다 */
 export type GenerateSummary = { events: number; articles: number; created: number; failed: string[]; notifyFailed: boolean };
-type GenerateOptions = { origin: CandidateOrigin; plan?: boolean; confirmedBy?: string };
+/** assumeConfirmed — plan 일 때만: 한꺼번에 확정 미리 보기(T-166)가 고른 추천을 확정된 것으로 보고 센다 */
+type GenerateOptions = { origin: CandidateOrigin; plan?: boolean; confirmedBy?: string; assumeConfirmed?: string[] };
+/** 연결 확정 뒤 후보 만들기의 결과(T-166) — created 는 만든 후보 수, failed 는 일부라도 만들지 못했다(실패 알림을 남긴다) */
+export type ConfirmOutcome = { created: number; failed: boolean };
 
 const errorText = (err: unknown) => (err as Error)?.message ?? String(err);
 
@@ -57,15 +60,18 @@ export class AmendmentCatchupService {
 
   /**
    * 법령 관계 서비스가 연결을 확정한 뒤 부른다 — 확정은 이미 저장됐으므로 후보를 못 만들어도 확정을 되돌리지 않는다(요청은 성공).
-   * 실패는 서버 로그와 함께 받는 사람에게 알림으로 남긴다 — 법령 화면의 '개정 후보 만들기'로 다시 만든다(처리 전 변경은 다음 동기화도 만든다)
+   * 실패는 서버 로그와 함께 받는 사람에게 알림으로 남긴다 — 법령 화면의 '개정 후보 만들기'로 다시 만든다(처리 전 변경은 다음 동기화도 만든다).
+   * 만든 후보 수와 실패 여부를 돌려준다 — 한꺼번에 확정(T-166)이 응답에 싣는다. 실패해도 던지지 않는 것은 그대로다
    */
-  async afterLinksConfirmed(tenantId: string, linkIds: string[], confirmedBy: string): Promise<void> {
+  async afterLinksConfirmed(tenantId: string, linkIds: string[], confirmedBy: string): Promise<ConfirmOutcome> {
     const where = `tenant ${tenantId}, links ${linkIds.join(',')}`;
     let failure: { failed: number; lawIds: string[] };
+    let created = 0;
     try {
       const r = await this.forConfirmedLinks(tenantId, linkIds, { confirmedBy });
+      created = r.created;
       if (r.notifyFailed) this.log.error(`연결 확정 뒤 개정 후보 알림을 쓰지 못했다(후보 ${r.created}건은 만들었다) — ${where}`);
-      if (!r.failed.length) return;
+      if (!r.failed.length) return { created, failed: false };
       this.log.error(`연결 확정 뒤 개정 후보 일부 실패 — ${where}, events ${r.failed.join(',')}`);
       failure = { failed: r.failed.length, lawIds: r.failedLawIds };
     } catch (err) {
@@ -77,21 +83,24 @@ export class AmendmentCatchupService {
     } catch (err) {
       this.log.error(`개정 후보 실패 알림도 쓰지 못했다 — ${where}: ${errorText(err)}`);
     }
+    return { created, failed: true };
   }
 
   /**
    * 연결이 확정된 뒤 — 그 연결의 조항과 아래 조항의 변경 가운데 창 안의 것(inConfirmWindow)으로 그 연결의 조문 후보만 만든다.
-   * 연결 저장(트랜잭션)이 끝난 뒤에 부른다 — 후보 생성은 변경마다 자기 트랜잭션을 연다. 회사 경계는 ourLinks 로 건다
+   * 연결 저장(트랜잭션)이 끝난 뒤에 부른다 — 후보 생성은 변경마다 자기 트랜잭션을 연다. 회사 경계는 ourLinks 로 건다.
+   * plan 이면 쓰지 않고 센다(T-166, 한꺼번에 확정 미리 보기) — 준 연결(아직 추천)을 확정된 것으로 보고 같은 창·같은 길을 지나므로
+   * 확정한 뒤 실제로 만드는 수와 어긋나지 않는다. 후보도 알림도 남기지 않는다
    */
   async forConfirmedLinks(
     tenantId: string,
     linkIds: string[],
-    opts: { confirmedBy?: string; today?: Date } = {},
+    opts: { confirmedBy?: string; today?: Date; plan?: boolean } = {},
   ): Promise<GenerateSummary & { failedLawIds: string[] }> {
     const today = opts.today ?? todayDateOnly();
     const links = linkIds.length
       ? await this.prisma.lawLink.findMany({
-          where: ourLinks(tenantId, { id: { in: linkIds }, confirmState: 'confirmed' }),
+          where: ourLinks(tenantId, { id: { in: linkIds }, ...confirmedLinks(opts.plan ? linkIds : []) }),
           select: { id: true, articleId: true, lawArticle: { select: { lawId: true, nodeKey: true } } },
         })
       : [];
@@ -111,7 +120,8 @@ export class AmendmentCatchupService {
         const reaching = links.filter((l) => linkReachesEvent(l.lawArticle, e));
         return { eventId: e.id, articleIds: [...new Set(reaching.map((l) => l.articleId))], linkIds: reaching.map((l) => l.id) };
       });
-    const r = await this.generate(tenantId, work, { origin: 'link_confirm', confirmedBy: opts.confirmedBy });
+    const assumed = opts.plan ? { plan: true, assumeConfirmed: links.map((l) => l.id) } : {};
+    const r = await this.generate(tenantId, work, { origin: 'link_confirm', confirmedBy: opts.confirmedBy, ...assumed });
     // 실패한 변경의 법령들 — 실패 알림이 하나면 그 법령 화면, 여럿(여러 건 확정)이면 법령 목록으로 보내고 이름을 적는다
     const lawOf = new Map(events.map((e) => [e.id, e.lawId]));
     return { ...r, failedLawIds: [...new Set(r.failed.flatMap((id) => lawOf.get(id) ?? []))] };
@@ -137,6 +147,7 @@ export class AmendmentCatchupService {
           origin: opts.origin,
           plan: opts.plan ?? false,
           trace: traceOf(opts.confirmedBy, w.linkIds),
+          ...(opts.plan && opts.assumeConfirmed?.length ? { assumeConfirmed: opts.assumeConfirmed } : {}),
         });
         const made = opts.plan ? (r.planned ?? []) : r.created.map((c) => c.articleId);
         if (!made.length) continue;

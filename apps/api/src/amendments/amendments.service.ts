@@ -198,6 +198,8 @@ export class AmendmentsService {
       origin?: CandidateOrigin;
       // 연결 확정 때 — 누가 어느 연결을 확정해 후보가 생겼나(계기, 감사 details, T-149). 후보의 근거 연결은 lawLinkId·rationale 이다
       trace?: { confirmedBy?: string; confirmedLinkIds?: string[] };
+      // 한꺼번에 확정 미리 보기(T-166) — 고른 추천을 확정된 것으로 보고 센다. plan 일 때만 읽는다(쓰는 길은 확정된 연결만 — ADR-0021)
+      assumeConfirmed?: string[];
     },
   ): Promise<GenerateResult> {
     const event = await this.prisma.lawChangeEvent.findUnique({ where: { id: eventId }, select: SOURCE_SELECT });
@@ -223,7 +225,7 @@ export class AmendmentsService {
     }
 
     const only = opts.articleIds && new Set(opts.articleIds);
-    const reached = (await this.lawChanges.impactedArticles(tenantId, event.lawArticleId, asOfDate)).filter(
+    const reached = (await this.lawChanges.impactedArticles(tenantId, event.lawArticleId, asOfDate, opts.plan ? opts.assumeConfirmed : undefined)).filter(
       // "다시 만들기"(T-107)는 그 조문만 — 같은 이벤트의 다른 조문까지 새로 만들지 않는다
       (item) => (!opts.articleId || item.article.id === opts.articleId) && (!only || only.has(item.article.id)),
     );
@@ -1520,6 +1522,10 @@ export class AmendmentsService {
         confirmState: item.confirmState,
         confidence: item.linkConfidence,
         confirmedAt: item.confirmedAt,
+        // 연결이 어떻게 추천되고 확정됐나(T-166, SRS LAW-26) — 글자 패턴·사람, 하나씩·한꺼번에. 반영 전 연결은 비어 있다
+        suggestSource: item.suggestSource,
+        suggestDetail: item.suggestDetail,
+        confirmMethod: item.confirmMethod,
         // 연결이 걸린 법령조항 — 바뀐 조항의 위 조항이면 viaParent(T-148)
         lawArticleId: item.linkLawArticleId,
         label: item.linkLabel,

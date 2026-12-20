@@ -12,3 +12,20 @@ import type { Prisma } from '@prisma/client';
 export function ourLinks(tenantId: string, where: Prisma.LawLinkWhereInput = {}): Prisma.LawLinkWhereInput {
   return { AND: [where, { tenantId, article: { chapter: { policy: { tenantId } } } }] };
 }
+
+/**
+ * 확정된 연결 — 개정 후보는 확정된 연결에서만 나온다(ADR-0021). `assume` 은 한꺼번에 확정 미리 보기(T-166)가 '확정하면 생길 후보'를
+ * 셀 때만 준다 — 고른 추천을 확정된 것으로 보고 실제 확정 뒤와 같은 조회로 센다. 반려한 연결은 가정해도 확정으로 보지 않는다.
+ * 후보를 쓰는 길은 이 인자를 주지 않는다
+ */
+export function confirmedLinks(assume: string[] = []): Prisma.LawLinkWhereInput {
+  if (!assume.length) return { confirmState: 'confirmed' };
+  return { OR: [{ confirmState: 'confirmed' }, { id: { in: assume }, confirmState: 'suggested' }] };
+}
+
+/** 연결이 어떻게 생기고 확정됐나(T-166, SRS LAW-26) — 영향 판정이 읽어 개정 후보의 근거 기록(rationale.link)에 스냅샷으로 남긴다 */
+export const LINK_TRAIL_SELECT = { suggestSource: true, suggestDetail: true, confirmMethod: true } as const;
+
+export function linkTrail(link: { suggestSource: string | null; suggestDetail: Prisma.JsonValue | null; confirmMethod: string | null }) {
+  return { suggestSource: link.suggestSource, suggestDetail: link.suggestDetail, confirmMethod: link.confirmMethod };
+}

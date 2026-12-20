@@ -1,16 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
-import { AS_OF_VERSION_ORDER, asOfState, asOfVersionWhere } from '../common/as-of';
+import { asOfState } from '../common/as-of';
 import { parseDateOnly, toDateOnlyString, todayDateOnly } from '../common/date-only';
 import { labelFromNodeKey } from '../laws/law-rows';
 import { VERSION_LABEL_SELECT, presentVersion, withRevisionReason } from '../laws/law-version-present';
 import { presentEventEffective } from '../laws/law-effective-info';
 import { closestPerArticle } from '../laws/law-node-key';
+import { impactedLinkSelect } from './impacted-link-select';
 import { impactReferenceDate } from './law-impact';
 import { affectedEventsWhere, impactCounts, reachOf, reachOfEvents } from './law-link-reach';
-import { ourLinks } from '../law-links/our-links';
-import { EVIDENCE_VERSION_SELECT, evidenceSummary } from '../law-links/evidence-version';
+import { confirmedLinks, linkTrail, ourLinks } from '../law-links/our-links';
+import { evidenceSummary } from '../law-links/evidence-version';
 import { CANDIDATE_SELECT, presentCandidate } from '../amendments/amendment-present';
 
 const EVENT_SELECT = {
@@ -183,44 +184,15 @@ export class LawChangesService {
    * - `not_in_force` — 기준일에 시행 중인 버전이 없다(초안뿐이거나 시행 전)
    * - `repealed` — 기준일에 이 조문은 폐지돼 있다(T-126). 연결은 남아 있으니 목록에서 빼지 않고 폐지일과 함께
    *   보인다 — 사라지면 "왜 영향 조문이 줄었나"를 설명할 수 없다. 개정 후보는 만들지 않는다
+   * `assumeConfirmed` — 한꺼번에 확정 미리 보기(T-166)만 준다. 고른 추천을 확정된 것으로 보고 센다(쓰는 길은 주지 않는다)
    */
-  async impactedArticles(tenantId: string, lawArticleId: string, asOfDate: Date) {
+  async impactedArticles(tenantId: string, lawArticleId: string, asOfDate: Date, assumeConfirmed: string[] = []) {
     const found = await this.prisma.lawLink.findMany({
       // 연결 자체의 tenantId 와 별개로 조문의 실제 소속도 본다(ourLinks) — 부모를 안 보고 자식만 확인한 T-41 사고의
       // 재발 방지. 바뀐 조항과 그 위 조항(조·항)에 건 연결까지 — 조 단위로 건 연결도 항 개정을 받는다(T-148)
-      where: ourLinks(tenantId, { lawArticleId: { in: await reachOf(this.prisma, lawArticleId) }, confirmState: 'confirmed' }),
+      where: ourLinks(tenantId, { lawArticleId: { in: await reachOf(this.prisma, lawArticleId) }, ...confirmedLinks(assumeConfirmed) }),
       orderBy: { createdAt: 'asc' },
-      select: {
-        id: true,
-        lawArticleId: true,
-        lawArticle: { select: { nodeKey: true, label: true } },
-        relationType: true,
-        scope: true,
-        evidenceText: true,
-        // 근거 문구의 원천 판(T-177) — 개정 후보 근거(rationale.link)에 스냅샷으로 남는다. 본문은 읽지 않는다
-        evidenceVersion: EVIDENCE_VERSION_SELECT,
-        evidenceFromBody: true,
-        confidence: true,
-        confirmState: true,
-        confirmedAt: true,
-        article: {
-          select: {
-            id: true,
-            number: true,
-            branchNumber: true,
-            clauseNumber: true,
-            itemNumber: true,
-            title: true,
-            chapter: { select: { policy: { select: { id: true, code: true, title: true, isActive: true } } } },
-            versions: {
-              where: asOfVersionWhere(asOfDate),
-              orderBy: AS_OF_VERSION_ORDER,
-              take: 1,
-              select: { id: true, versionNum: true, status: true, effectiveDate: true, content: true, repealedOn: true },
-            },
-          },
-        },
-      },
+      select: impactedLinkSelect(asOfDate),
     });
 
     // 같은 조문이 조·항에 둘 다 걸려 있으면 바뀐 조항에 가까운 연결 하나(T-148)
@@ -265,6 +237,7 @@ export class LawChangesService {
           linkConfidence: link.confidence,
           confirmState: link.confirmState,
           confirmedAt: link.confirmedAt,
+          ...linkTrail(link),
           policy: link.article.chapter.policy,
           article: {
             id: link.article.id,

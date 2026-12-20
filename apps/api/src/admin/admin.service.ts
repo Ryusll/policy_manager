@@ -9,6 +9,7 @@ import { validateImport, normalizeImportChapters, type ValidateResult } from './
 import { newChapterHeader } from '../policies/chapter-header';
 import { formatJo } from '../common/article-label';
 import { parseDateOnly } from '../common/date-only';
+import { LawLinksPolicyService } from '../law-links/law-links-policy.service';
 
 @Injectable()
 export class AdminService {
@@ -16,6 +17,8 @@ export class AdminService {
     private prisma: PrismaService,
     private audit: AuditService,
     private variablesService: VariablesService,
+    // 가져온 규정들의 법령 인용을 찾아 추천까지만 만든다(T-166)
+    private lawLinkFinder: LawLinksPolicyService,
   ) {}
 
   /**
@@ -148,6 +151,8 @@ export class AdminService {
       );
     }, { maxWait: 10_000, timeout: 60_000 });
 
+    // 규정이 저장된 뒤 법령 인용을 찾아 추천까지만 만든다(T-166, SRS LAW-26) — 기다리지 않고, 찾기가 실패해도 가져오기는 성공이다
+    this.lawLinkFinder.scanAfterImport(tenantId, createdPolicyIds);
     return { ok: true, importedPolicies: dto.policies.length, policyIds: createdPolicyIds };
   }
 }

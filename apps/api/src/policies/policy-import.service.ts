@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
 import { VariablesService } from '../variables/variables.service';
+import { LawLinksPolicyService } from '../law-links/law-links-policy.service';
 import { formatJo } from '../common/article-label';
 import { parseDateOnly } from '../common/date-only';
 import { claimPolicySlots } from './policy-slots';
@@ -18,6 +19,7 @@ export class PolicyImportService {
     private prisma: PrismaService,
     private audit: AuditService,
     private variables: VariablesService,
+    private lawLinkFinder: LawLinksPolicyService,
   ) {}
 
   /**
@@ -77,7 +79,7 @@ export class PolicyImportService {
       });
     }
 
-    return this.prisma.$transaction(
+    const saved = await this.prisma.$transaction(
       async (tx) => {
         // 플랜 상한·코드 중복은 회사 행을 잠근 뒤 센다 — 새 규정·가져오기 확정·일괄 등록과 같은 줄
         await claimPolicySlots(tx, tenantId, [records.policy.code]);
@@ -114,5 +116,8 @@ export class PolicyImportService {
       },
       { maxWait: 10_000, timeout: 60_000 },
     );
+    // 규정이 저장된 뒤 법령 인용을 찾아 추천까지만 만든다(T-166, SRS LAW-26) — 기다리지 않고, 찾기가 실패해도 가져오기는 성공이다
+    this.lawLinkFinder.scanAfterImport(tenantId, policyId);
+    return saved;
   }
 }
