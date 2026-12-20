@@ -414,7 +414,7 @@ describe('입법 동향 고객사 API (T-242)', () => {
     const list = await get('/regulatory/keywords', b.token);
     expect((await api(`/regulatory/keywords/${list.keywords[0].id}`, { method: 'DELETE', token: b.token })).status).toBe(200); // 29개로
     const slow = `경합${W}하나`;
-    const drop = sleepTrigger('regkw', 'regulatory_watch_keywords', 'BEFORE', 'INSERT', `NEW.keyword = '${slow}'`, 1.5);
+    const drop = sleepTrigger('regkw', 'regulatory_watch_keywords', 'BEFORE', 'INSERT', `NEW.keyword = '${slow}'`, 2);
     try {
       const first = addKeyword(slow, b.token);
       await waitForSleep('regkw');
@@ -431,7 +431,7 @@ describe('입법 동향 고객사 API (T-242)', () => {
 
   it('같은 키워드를 동시에 눌러도 하나만 등록된다 — 뒤의 것은 409(중복)', async () => {
     const word = `경합${W}같은말`;
-    const drop = sleepTrigger('regkw', 'regulatory_watch_keywords', 'BEFORE', 'INSERT', `NEW.keyword = '${word}'`, 1.5);
+    const drop = sleepTrigger('regkw', 'regulatory_watch_keywords', 'BEFORE', 'INSERT', `NEW.keyword = '${word}'`, 2);
     try {
       const first = addKeyword(word);
       await waitForSleep('regkw');
@@ -446,7 +446,7 @@ describe('입법 동향 고객사 API (T-242)', () => {
   });
 
   it('직접 담기를 동시에 두 번 눌러도 항목은 하나다 — 뒤의 것은 같은 항목을 200 으로 받는다', async () => {
-    const drop = sleepTrigger('regitem', 'regulatory_review_items', 'BEFORE', 'INSERT', `NEW.tenant_id = '${tid(a)}' AND NEW.document_id = '${doc.pr1}'`, 1.5);
+    const drop = sleepTrigger('regitem', 'regulatory_review_items', 'BEFORE', 'INSERT', `NEW.tenant_id = '${tid(a)}' AND NEW.document_id = '${doc.pr1}'`, 2);
     try {
       const first = addItem(doc.pr1);
       await waitForSleep('regitem');

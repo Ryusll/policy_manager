@@ -916,7 +916,7 @@ model LawLink {
   /// 반영 전 행은 마이그레이션이 신뢰도 유무로 채웠다(자동 추천만 신뢰도를 쓴다)
   suggestSource String? @map("suggest_source")
   /// 추천의 세부(T-166) — 글자 패턴이면 `{ rule, via, explicit }`. explicit 은 근거 문장에 법령명과 조 번호가 그대로 있는 명시 인용이다
-  /// (한꺼번에 확정할 수 있는 것 — law-links/law-citation.ts). 반영 전 행은 비어 있다
+  /// (한꺼번에 확정할 수 있는 것 — law-links/law-citation-resolve.ts). 반영 전 행은 비어 있다
   suggestDetail Json?   @map("suggest_detail")
   /// 확정 방식(T-166) — 'single'(한 건씩) | 'bulk'(한꺼번에). 확정 전·반려는 비어 있다
   confirmMethod String? @map("confirm_method")
@@ -1181,7 +1181,7 @@ model RegulatoryDocument {
 
   /// 대상 법령명 — 법률안은 제목에서 뽑은 법률명('근로기준법 일부개정법률안' → '근로기준법'), 법령은 법령명
   lawName       String? @map("law_name")
-  /// 공백·가운뎃점을 뺀 대상 법령명 — 회사의 연결 법령과 맞출 때 쓰는 비교 키
+  /// 대상 법령명의 비교 키(regulatory-view.ts 의 compareKey — NFC 로 맞추고 공백·가운뎃점·따옴표·괄호를 뺀 소문자) — 회사의 연결 법령과 맞출 때 쓴다
   lawNameKey    String? @map("law_name_key")
   /// 법제처 법령ID(법령만) — 등록한 법령(`laws.external_law_id`)과 맞춘다
   externalLawId String? @map("external_law_id")
@@ -1268,7 +1268,7 @@ model RegulatoryIngestionRun {
   source       String
   /// 'schedule'(서버 cron) | 'manual'(통합 관리자)
   trigger      String
-  /// running | succeeded | failed | not_configured(인증키가 없거나 견본 응답)
+  /// running | succeeded | failed | not_configured(인증키가 없어 수집하지 않았다 — 키가 있는데 견본 응답이 오면 failed)
   status       String    @default("running")
   /// 수동 실행한 사용자(global_admin). 예약 실행이면 비어 있다
   triggeredBy  String?   @map("triggered_by")
@@ -1298,7 +1298,7 @@ model RegulatoryWatchKeyword {
   id         String   @id @default(uuid())
   tenantId   String   @map("tenant_id")
   keyword    String
-  /// 공백을 뺀 소문자 — 비교·중복 판정용
+  /// 비교 키(regulatory-view.ts 의 compareKey — NFC 로 맞추고 공백·가운뎃점·따옴표·괄호를 뺀 소문자) — 비교·중복 판정용
   keywordKey String   @map("keyword_key")
   createdBy  String?  @map("created_by")
   createdAt  DateTime @default(now()) @map("created_at")
