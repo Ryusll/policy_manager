@@ -265,6 +265,40 @@ describe('언급한 조문에 같은 법령의 연결이 함께 걸려 있을 �
   });
 });
 
+/**
+ * 최종 검토(12/21) — 한 조문에 조 머리 확정(제60조)과 항 추천(제60조제1항)이 함께 걸린 실제 모양을 연결 행으로 돌린다. 제60조제1항
+ * 개정(e601)은 위 조항 확정으로 그 조문에 닿아 동기화가 후보를 만든다 — 그 추천은 그 변경으로는 세지 않는다(law-change-headsup-rules).
+ */
+describe('한 조문에 조 머리 확정과 항 추천이 함께 걸린 회사 — 실제 연결로 (최종 검토 12/21)', () => {
+  const withOverlap = (extra: FakeLink[] = []) => {
+    const data = seed();
+    data.articles.push(art('aO1', 'O', '취업규칙', 30, '휴가'), art('aO2', 'O', '취업규칙', 31, '휴일'));
+    data.links.push(link('O', 'aO1', 'la60', 'confirmed'), link('O', 'aO1', 'la601', 'suggested'), ...extra);
+    data.users.push({ id: 'O-admin', tenantId: 'O', role: 'admin' });
+    return data;
+  };
+
+  it('겹친 추천뿐이면 받지 않는다 — 받는 회사·사람이 그 회사가 없을 때와 같다', async () => {
+    const plan = await planHeadsUp(fakeDb(withOverlap()).prisma, ANCHOR);
+    expect(plan.tenants).toBe(4);
+    expect(plan.rows.map((r) => r.userId)).toEqual(['B-admin', 'C-admin', 'M-admin', 'S-admin', 'S-editor']);
+  });
+
+  it('다른 조문의 추천이 따로 닿으면 그 조문만 세고, 펼칠 변경은 그 조문이 닿는 변경이다', async () => {
+    const { rows } = await planHeadsUp(fakeDb(withOverlap([link('O', 'aO2', 'la1', 'suggested')])).prisma, ANCHOR);
+    expect(bodyOf(rows, 'O-admin')).toEqual([VERSION_LINE, '바뀐 조항에 추천 연결이 걸린 우리 조문 1곳: 취업규칙 제31조(휴일)', '연결을 확정해야 개정 후보가 만들어집니다.']);
+    expect(linkOf(rows, 'O-admin')).toBe('/laws/L?change=e1');
+  });
+
+  it('겹친 조문이 법령을 언급해도 언급으로 세지 않는다 — 그 조문은 확정 연결로 후보에 간다', async () => {
+    const data = withOverlap();
+    data.mentions.push({ tenantId: 'O', articleId: 'aO1', lawId: 'L' });
+    const plan = await planHeadsUp(fakeDb(data).prisma, ANCHOR);
+    expect(plan.rows.filter((r) => r.tenantId === 'O')).toEqual([]);
+    expect(plan.tenants).toBe(4);
+  });
+});
+
 describe('처리 표시와 알림은 함께 — 한 번만 (T-240)', () => {
   const processed = (data: FakeData) => data.events.filter((e) => e.amendmentsProcessedAt).map((e) => e.id).sort();
 
