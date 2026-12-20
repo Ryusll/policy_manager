@@ -6,6 +6,8 @@ import { compareTableMessages } from './messages.compareTable';
 import { policyWritesMessages } from './messages.policyWrites';
 import { versionDialogMessages } from './messages.versionDialogs';
 import { bodyWriteMessages } from './messages.bodyWrites';
+import { regulatoryMessages } from './messages.regulatory';
+import { lawLinkFindMessages } from './messages.lawLinkFind';
 
 type Msg = Record<string, string | string[] | Record<string, unknown>>;
 
@@ -18,6 +20,8 @@ export const messages: Record<Locale, Msg> = {
     ...policyWritesMessages.ko, // 규정 상세 본문 안 쓰기의 결과(T-224)
     ...versionDialogMessages.ko, // 판 확인 창(T-224)
     ...bodyWriteMessages.ko, // 부칙·별표·서식·의견·조문 추가(T-224)
+    ...regulatoryMessages.ko, // 입법 동향(T-243)
+    ...lawLinkFindMessages.ko, // 규정 단위 법령 인용 찾기·한꺼번에 확정(T-166)
     'layout.appTitle': '베다(Veda)',
     'layout.productTitle': '규정관리 시스템',
     'layout.subtitle': '정책·규정 통합 플랫폼',
@@ -776,6 +780,8 @@ export const messages: Record<Locale, Msg> = {
     ...policyWritesMessages.en,
     ...versionDialogMessages.en,
     ...bodyWriteMessages.en,
+    ...regulatoryMessages.en,
+    ...lawLinkFindMessages.en,
     'layout.appTitle': 'Veda',
     'layout.productTitle': 'Policy Management System',
     'layout.subtitle': 'Policy management platform',

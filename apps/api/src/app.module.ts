@@ -32,6 +32,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { AskModule } from './ask/ask.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { RegulatoryModule } from './regulatory/regulatory.module';
 import { LockBusyFilter } from './common/lock-busy.filter';
 
 @Module({
@@ -66,6 +67,7 @@ import { LockBusyFilter } from './common/lock-busy.filter';
     FavoritesModule,
     AskModule,
     DashboardModule,
+    RegulatoryModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
