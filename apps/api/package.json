@@ -12,7 +12,8 @@
     "lint": "cd ../.. && eslint apps/api",
     "seed": "ts-node -P tsconfig.seed.json prisma/seed.ts",
     "seed:build": "tsc -p tsconfig.seed.json",
-    "seed:run": "node dist-seed/seed.js"
+    "seed:run": "node dist-seed/seed.js",
+    "regulatory:sync": "node dist/regulatory/regulatory.cli.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.132.1",

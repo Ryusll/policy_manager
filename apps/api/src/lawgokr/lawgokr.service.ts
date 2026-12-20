@@ -19,6 +19,7 @@ import {
 import { RegulationArticleNode } from '../regulation-parse/regulation-tree.builder';
 import { VERSION_LIST_PAGE_SIZE, lawDetailCacheKey, lawSearchCacheKey, lawVersionListCacheKey } from './lawgokr-cache-keys';
 import { LAW_SEARCH_RELEVANCE, RANK_PAGE_SIZE, searchRanked } from './lawgokr-search-rank';
+import { LawGoKrStatusError, fetchRecentLaws, type RecentLawList, type RecentLawRange } from './lawgokr-recent';
 
 /**
  * T-53. 법제처 국가법령정보 공동활용 OPEN API 프록시.
@@ -99,7 +100,8 @@ export class LawGoKrService {
     if (body === undefined) body = await res.text();
     if (!res.ok) {
       this.log.warn(`법제처 응답 오류 [${path}] status=${res.status}`);
-      throw new BadGatewayException('법제처가 오류로 답했습니다. 잠시 뒤 다시 시도하세요.');
+      // 응답은 지금처럼 502 고정 문구다 — 받은 상태는 예외에만 실어 입법 동향 수집이 거절(4xx)을 다시 부르지 않게 한다(T-241)
+      throw new LawGoKrStatusError(res.status);
     }
 
     let parsed: any;
@@ -240,6 +242,12 @@ export class LawGoKrService {
     };
     await this.cache.set(cacheKey, result, this.searchTtl);
     return result;
+  }
+
+  /** 공포일·시행일 범위의 판 목록 전부(T-241 입법 동향) — 쪽 캐시, 다시 시도, 건수 확인은 `lawgokr-recent.ts` 에 있다 */
+  listRecentLaws(range: RecentLawRange): Promise<RecentLawList> {
+    const call = (params: Record<string, string | number>) => this.call<LawGoKrSearchResponse>('lawSearch.do', params, { timeBody: true });
+    return fetchRecentLaws({ call, cache: this.cache, log: this.log }, range);
   }
 
   /**

@@ -59,6 +59,10 @@ services:
       JWT_EXPIRES_IN: 15m
       JWT_REFRESH_EXPIRES_IN: 7d
       LAW_GO_KR_OC: ${LAW_GO_KR_OC:-}
+      # T-241 입법 동향 수집. 열린국회정보 인증키가 없으면 국회 법률안만 수집하지 않는다('설정 필요'). 대수·주소는 비우면 기본값(22대)
+      ASSEMBLY_OPEN_API_KEY: ${ASSEMBLY_OPEN_API_KEY:-}
+      ASSEMBLY_AGE: ${ASSEMBLY_AGE:-}
+      ASSEMBLY_OPEN_API_BASE_URL: ${ASSEMBLY_OPEN_API_BASE_URL:-}
       # T-130 규정 질문(AI). 제공사가 없으면 그 기능만 "설정 안 됨"으로 꺼진다. 질문할 때 관련 조문이 제공사로 간다.
       # AI_QA_PROVIDER: 비우면 ANTHROPIC_API_KEY 가 있을 때 Anthropic, freellmapi 면 무료 제공사 묶음(T-208 — 런북 7-9)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}

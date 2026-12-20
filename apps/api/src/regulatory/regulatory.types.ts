@@ -45,7 +45,7 @@ export const SUGGESTED_ACTIONS = ['enact', 'amend', 'check'] as const;
 export type SuggestedAction = (typeof SUGGESTED_ACTIONS)[number];
 
 export type RegulatoryRunTrigger = 'schedule' | 'manual';
-/** not_configured: 인증값이 없거나 견본 응답이 와서 수집하지 않았다(실패와 가른다) */
+/** not_configured: 인증값이 없어 수집하지 않았다(실패와 가른다). 인증값이 있는데 견본 응답이 오면 failed 다 */
 export type RegulatoryRunStatus = 'running' | 'succeeded' | 'failed' | 'not_configured';
 export type RegulatoryChangeKind = 'new' | 'stage';
 
@@ -156,7 +156,7 @@ export interface RegulatorySourceStatusDto {
 }
 
 export interface RegulatorySummaryDto {
-  /** 최근 7일 요약 — 새 법률안(제안일), 국회 통과(본회의 의결일), 공포(공포일), 오늘부터 30일 안에 시행되는 법령 */
+  /** 최근 7일 요약 — 새 법률안(제안일), 국회 통과(본회의 의결일), 공포(공포일), 내일부터 30일 안에 시행되는 법령 */
   briefing: { days: number; newBills: number; plenaryPassed: number; promulgated: number; upcoming: number };
   sources: RegulatorySourceStatusDto[];
   /** 이 회사의 검토 항목 수 */

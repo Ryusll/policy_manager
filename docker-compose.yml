@@ -78,6 +78,10 @@ services:
       # 법제처 국가법령정보 공동활용 OPEN API 인증값. 비우면 연동만 꺼진다(다른 기능 영향 없음).
       # 법제처가 서버 IP·도메인을 이유로 거절하면 법제처에 등록된 서버 IP·도메인을 확인한다.
       LAW_GO_KR_OC: ${LAW_GO_KR_OC:-}
+      # T-241 입법 동향 수집. 열린국회정보 인증키가 없으면 국회 법률안만 수집하지 않는다('설정 필요'). 대수·주소는 비우면 기본값(22대)
+      ASSEMBLY_OPEN_API_KEY: ${ASSEMBLY_OPEN_API_KEY:-}
+      ASSEMBLY_AGE: ${ASSEMBLY_AGE:-}
+      ASSEMBLY_OPEN_API_BASE_URL: ${ASSEMBLY_OPEN_API_BASE_URL:-}
       # T-130 규정 질문(AI). 제공사가 없으면 그 기능만 "설정 안 됨"으로 꺼진다. 질문할 때 관련 조문이 제공사로 간다.
       # AI_QA_PROVIDER: 비우면 ANTHROPIC_API_KEY 가 있을 때 Anthropic, freellmapi 면 무료 제공사 묶음(T-208), mock 은 통합 시험용
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
