@@ -5,6 +5,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { LockBusyException } from '../common/row-locks';
 import { mergeUnregistered, type UnregisteredLaw } from './law-citation-unregistered';
 import { LawFindService } from './law-find.service';
+import type { ArticleScanOf, WriteTally } from './law-find.types';
 import { POLICY_SCAN_MAX_ARTICLES, presentSuggestion, SUGGESTION_MAX_ROWS, type SuggestedLinkRow } from './law-link-bulk-rules';
 import { ourLinks } from './our-links';
 import { POLICY_ARTICLE_ORDER, policyArticleRows } from './policy-articles';
@@ -124,13 +125,7 @@ export class LawLinksPolicyService {
       for (const policyId of [policyIds].flat()) {
         const where = `policy ${policyId}, tenant ${tenantId}`;
         try {
-          const r = await this.scan(tenantId, policyId).catch(async (err: unknown) => {
-            // 잠시 뒤면 풀릴 실패만 — 잠금을 기다리다 끝남(명시적 잠금, 쓰기의 암묵적 기다림·교착)과 연결을 못 얻어 시작하지 못함.
-            // 그 밖의 실패는 다시 해도 같다
-            if (!(err instanceof LockBusyException) && !lockBusyException(err)) throw err;
-            await new Promise<void>((resolve) => setTimeout(resolve, this.retryAfterMs).unref());
-            return this.scan(tenantId, policyId);
-          });
+          const r = await this.scanWithRetry(tenantId, policyId);
           this.log.log(`가져온 규정의 법령 인용 찾기 — ${where}: 조문 ${r.articles}개, 추천 ${r.fresh.size}건`);
         } catch (err) {
           this.log.error(`가져온 규정의 법령 인용 찾기 실패(가져오기는 저장됐다) — ${where}: ${errorText(err)}`);
@@ -140,10 +135,40 @@ export class LawLinksPolicyService {
     })().catch(() => undefined);
   }
 
-  private async scan(tenantId: string, policyId: string, max = Number.POSITIVE_INFINITY) {
+  /**
+   * 규정 하나를 조문 수 상한 없이 끝까지 훑는다 — 가져오기 뒤 찾기와 배포 뒤 일괄 찾기(T-249 CLI)가 같은 규칙·상수를 쓴다. 다른 작업이
+   * 조문을 잡고 있어 멈췄으면 `retryAfterMs` 뒤 처음부터 한 번 더 훑는다(이미 만든 추천·채운 근거는 다시 쓰지 않는다). 그 밖의 실패와
+   * 두 번째 실패는 그대로 던진다. `holdProcess` 면 기다리는 동안 프로세스를 붙든다 — CLI 에는 그 타이머 말고 붙드는 것이 없을 수 있다.
+   * `tally` 를 주면 조문을 저장할 때마다 쓴 수를 더한다 — 첫 시도가 멈추기 전에 쓴 것은 두 번째 시도에서 '이미 있음'으로 건너뛰고, 던지면
+   * 돌려줄 값이 없으니 결과만으로는 빠진다
+   */
+  async scanWithRetry(tenantId: string, policyId: string, o: { holdProcess?: boolean; tally?: WriteTally } = {}) {
+    try {
+      return { ...(await this.scan(tenantId, policyId, Number.POSITIVE_INFINITY, o.tally)), retried: false };
+    } catch (err) {
+      // 잠시 뒤면 풀릴 실패만 — 잠금을 기다리다 끝남(명시적 잠금, 쓰기의 암묵적 기다림·교착)과 연결을 못 얻어 시작하지 못함.
+      // 그 밖의 실패는 다시 해도 같다
+      if (!(err instanceof LockBusyException) && !lockBusyException(err)) throw err;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, this.retryAfterMs);
+        // 서버에서는 이 타이머가 종료를 붙들지 않게 한다
+        if (!o.holdProcess) timer.unref();
+      });
+      return { ...(await this.scan(tenantId, policyId, Number.POSITIVE_INFINITY, o.tally)), retried: true };
+    }
+  }
+
+  private async scan(tenantId: string, policyId: string, max = Number.POSITIVE_INFINITY, tally?: WriteTally) {
     const order = (await policyArticleRows(this.prisma, tenantId, policyId)).map((a) => a.id);
     const cut = order.length > max;
-    const scans = await this.finder.scanArticles(tenantId, cut ? order.slice(0, max) : order, { carry: true });
+    const onScanned =
+      tally &&
+      ((s: ArticleScanOf) => {
+        tally.created += s.created.length;
+        tally.filled += s.filled;
+        tally.mentionsWritten += s.mentionsWritten;
+      });
+    const scans = await this.finder.scanArticles(tenantId, cut ? order.slice(0, max) : order, onScanned ? { carry: true, onScanned } : { carry: true });
     return {
       order,
       cut,

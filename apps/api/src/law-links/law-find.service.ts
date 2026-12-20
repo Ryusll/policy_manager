@@ -1,5 +1,4 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { LawLink } from '@prisma/client';
 import { breather } from '../common/breather';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { evidenceSource, withHeldVersions } from './evidence-version';
@@ -7,47 +6,10 @@ import { compileLawDictionary, type KnownAliases, type LawDictionary } from './l
 import { definesAlias, type FoundCitations, findLawCitations } from './law-citation-find';
 import { refNodeKey } from './law-citation-refs';
 import { type LawArticleIndex, type ResolvedCitation, resolveCitations } from './law-citation-resolve';
-import type { UnregisteredLaw } from './law-citation-unregistered';
+import type { ArticleScan, ArticleScanOf, LawMentionFound, ScannedVersion, ScanOptions } from './law-find.types';
 import { policyArticleRows } from './policy-articles';
 import { scanVersionsOf, type ScanVersion } from './scan-version';
-
-/** 훑은 판 — current = 오늘 시행 중인 판, latest = 시행 중인 판이 없어 가장 최근 판(T-156) */
-export interface ScannedVersion {
-  id: string;
-  versionNum: number;
-  basis: 'current' | 'latest';
-}
-
-/** 조 번호 없이 법령만 언급한 곳(`law_mentions` 한 행) */
-export interface LawMentionFound {
-  lawId: string;
-  lawName: string;
-  evidenceText: string;
-}
-
-/** 조문 하나를 훑은 결과 — `POST /law-links/suggest` 의 응답 모양(계약 2절) */
-export interface ArticleScan {
-  /** 새로 만든 추천 연결 */
-  created: LawLink[];
-  /** 본문에서 찾은 조 단위 인용 수 — 이미 연결된 것, 등록되지 않은 법령의 것도 센다 */
-  scanned: number;
-  /** 판이 하나도 없으면 null */
-  scannedVersion: ScannedVersion | null;
-  /** 저장한 법령 단위 언급 */
-  mentions: LawMentionFound[];
-  unregistered: UnregisteredLaw[];
-}
-
-export interface ArticleScanOf extends ArticleScan {
-  articleId: string;
-}
-
-export interface ScanOptions {
-  /** 지워진 조문에서 404 — 조문 하나를 훑는 길 */
-  strict?: boolean;
-  /** 준 순서가 한 규정의 조문 순서다 — 앞 조문에서 정한 줄임말을 뒤 조문에 이어 준다(T-166, 규정 단위 찾기) */
-  carry?: boolean;
-}
+import { detailFills, type DetailFill, fillSuggestDetails, SCAN_LINK_SELECT } from './suggest-detail-fill';
 
 interface ScanRun {
   dict: LawDictionary;
@@ -57,6 +19,7 @@ interface ScanRun {
   known: KnownAliases;
   /** 조문과 조문 사이에 다른 요청이 끼어들 틈 — 찾기는 요청을 받는 줄기에서 돈다 */
   pause: () => Promise<void>;
+  onScanned?: (scan: ArticleScanOf) => void;
 }
 
 /** 한 번에 읽는 조문 수 — 규정 전체(T-166)를 훑어도 본문을 한꺼번에 다 들고 있지 않게 */
@@ -74,7 +37,7 @@ const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  *
  * 완전 자동 확정이 아니다 — 찾기는 틀릴 수 있어 연결은 늘 `suggested` 로 남기고 사람이 확정한다(ADR-0021 — 개정 후보는 확정된
  * 연결에서만 나온다). 이미 같은 조합의 연결이 있으면(확정이든 추천이든 반려든) 새로 만들지 않는다 — 사람이 이미 본 조합을 다시
- * 올리지 않는다.
+ * 올리지 않는다. 그 조합이 근거가 빈 옛 추천이면 근거만 채운다(T-249, `suggest-detail-fill`).
  *
  * ⚠️ 법령·법령조항은 회사 공용(ADR-0020)이지만 연결과 언급은 회사 데이터다. 읽고 쓰는 곳마다 `tenantId` 를 건다. `Article` 은
  * 자체 tenantId 가 없어 `chapter.policy.tenantId` 로 소유를 확인한다 — 다른 회사의 조문 id 는 없는 것으로 다룬다.
@@ -92,7 +55,7 @@ export class LawFindService {
     const known = await this.aliasesBefore(tenantId, articleId, dict);
     const [scan] = await this.scanChunk(tenantId, [articleId], { dict, strict: true, carry: false, known, pause: breather() });
     if (!scan) throw new NotFoundException('조문을 찾을 수 없습니다.');
-    const { articleId: _articleId, ...result } = scan;
+    const { articleId: _articleId, filled: _filled, mentionsWritten: _written, ...result } = scan;
     return result;
   }
 
@@ -104,7 +67,14 @@ export class LawFindService {
   async scanArticles(tenantId: string, articleIds: string[], opts: ScanOptions = {}): Promise<ArticleScanOf[]> {
     const ids = [...new Set(articleIds)];
     if (!ids.length) return [];
-    const run: ScanRun = { dict: await this.dictionary(), strict: !!opts.strict, carry: !!opts.carry, known: new Map(), pause: breather() };
+    const run: ScanRun = {
+      dict: await this.dictionary(),
+      strict: !!opts.strict,
+      carry: !!opts.carry,
+      known: new Map(),
+      pause: breather(),
+      onScanned: opts.onScanned,
+    };
     const out: ArticleScanOf[] = [];
     for (let i = 0; i < ids.length; i += CHUNK) out.push(...(await this.scanChunk(tenantId, ids.slice(i, i + CHUNK), run)));
     return out;
@@ -191,7 +161,7 @@ export class LawFindService {
     const owned = articles.map((a) => a.id);
     const [versions, links, oldMentions] = await Promise.all([
       scanVersionsOf(this.prisma, owned),
-      this.prisma.lawLink.findMany({ where: { tenantId, articleId: { in: owned } }, select: { articleId: true, lawArticleId: true } }),
+      this.prisma.lawLink.findMany({ where: { tenantId, articleId: { in: owned } }, select: SCAN_LINK_SELECT }),
       this.prisma.lawMention.findMany({ where: { tenantId, articleId: { in: owned } }, select: { articleId: true, lawId: true, evidenceText: true } }),
     ]);
     // 본문을 먼저, 관련 법령 메모를 그다음에 읽는다 — 같은 인용이 두 곳에 있으면 본문의 문구가 근거가 된다(본문에서 찾은 근거여야
@@ -213,7 +183,7 @@ export class LawFindService {
       const f = found.get(articleId);
       if (!f) continue;
       const mine = links.filter((l) => l.articleId === articleId);
-      const { citations, scanned } = resolveCitations(f.groups, index);
+      const { citations, all, scanned } = resolveCitations(f.groups, index);
       const linked = new Set(mine.map((l) => l.lawArticleId));
       // 넣는 순서를 법령조항 id 순으로 — 같은 조문을 동시에 훑어도 같은 순서로 유일 색인을 잡아 서로 기다리다 멈추지 않는다
       const toCreate = citations.filter((c) => !linked.has(c.lawArticleId)).sort((a, b) => byId(a.lawArticleId, b.lawArticleId));
@@ -224,18 +194,23 @@ export class LawFindService {
       const before = oldMentions.filter((m) => m.articleId === articleId);
       const sameMentions = before.length === mentions.length && mentions.every((m) => before.some((b) => b.lawId === m.lawId && b.evidenceText === m.evidenceText));
 
+      // 근거를 채울 옛 추천은 같은 조항의 인용을 모두 보고 고른다 — 옛 찾기는 메모의 인용을, 지금 찾기는 본문의 인용을 먼저 고른다
+      const fills = detailFills(mine, all);
+
       const version = versions.get(articleId);
-      let created: LawLink[] = [];
-      if (toCreate.length || !sameMentions) {
+      let wrote: Written = { created: [], filled: 0, mentionsWritten: 0 };
+      if (toCreate.length || fills.length || !sameMentions) {
         try {
-          created = await this.write(tenantId, articleId, toCreate, sameMentions ? null : mentions);
+          wrote = await this.write(tenantId, articleId, toCreate, sameMentions ? null : mentions, fills);
         } catch (e) {
           // 훑는 사이 조문이 지워졌다 — 여럿을 훑는 길에서는 그 조문만 건너뛴다
           if (e instanceof NotFoundException && !run.strict) continue;
           throw e;
         }
       }
-      out.push({ articleId, created, scanned, scannedVersion: version ? scannedVersionOf(version) : null, mentions, unregistered: f.unregistered });
+      const scan: ArticleScanOf = { articleId, ...wrote, scanned, scannedVersion: version ? scannedVersionOf(version) : null, mentions, unregistered: f.unregistered };
+      out.push(scan);
+      run.onScanned?.(scan);
       await run.pause();
     }
     return out;
@@ -245,9 +220,10 @@ export class LawFindService {
    * 한 트랜잭션에 한꺼번에 — 조문과 판들을 잡은 채(T-177) 인용마다 같은 규칙으로 근거 문구의 원천을 고르고, 그 조문의 언급을 지우고
    * 새로 쓴다. 중간에 막혀도 반쪽만 저장되지 않는다. 그 사이 같은 조합이 생겼으면 건너뛴다(`skipDuplicates`) — 조문 잠금은 함께
    * 잡히는 잠금(FOR KEY SHARE)이라 같은 조문을 동시에 훑는 호출을 줄 세우지 못한다. 언급도 법령 id 순으로 넣어 유일 색인에서 서로
-   * 기다리다 멈추지 않게 한다. `mentions` 가 null 이면 언급은 그대로다
+   * 기다리다 멈추지 않게 한다. `mentions` 가 null 이면 언급은 그대로다. 옛 추천의 근거는 이 조문의 연결만 id 순으로 잡은 뒤 채운다(T-249)
+   * — 잠그는 단계가 하나 늘어 트랜잭션 제한도 한도 하나만큼 늘린다
    */
-  private write(tenantId: string, articleId: string, toCreate: ResolvedCitation[], mentions: LawMentionFound[] | null): Promise<LawLink[]> {
+  private write(tenantId: string, articleId: string, toCreate: ResolvedCitation[], mentions: LawMentionFound[] | null, fills: DetailFill[]): Promise<Written> {
     return withHeldVersions(this.prisma, articleId, async (tx, versions, today) => {
       const created = toCreate.length
         ? await tx.lawLink.createManyAndReturn({
@@ -266,19 +242,23 @@ export class LawFindService {
             skipDuplicates: true,
           })
         : [];
+      const filled = await fillSuggestDetails(tx, tenantId, articleId, fills);
+      let mentionsWritten = 0;
       if (mentions) {
         await tx.lawMention.deleteMany({ where: { tenantId, articleId } });
         if (mentions.length) {
           const rows = [...mentions].sort((a, b) => byId(a.lawId, b.lawId));
-          await tx.lawMention.createMany({
+          ({ count: mentionsWritten } = await tx.lawMention.createMany({
             data: rows.map((m) => ({ tenantId, articleId, lawId: m.lawId, evidenceText: m.evidenceText })),
             skipDuplicates: true,
-          });
+          }));
         }
       }
-      return created;
-    });
+      return { created, filled, mentionsWritten };
+    }, { extraLockSteps: fills.length ? 1 : 0 });
   }
 }
+
+type Written = Pick<ArticleScanOf, 'created' | 'filled' | 'mentionsWritten'>;
 
 const scannedVersionOf = (v: ScanVersion): ScannedVersion => ({ id: v.id, versionNum: v.versionNum, basis: v.basis });

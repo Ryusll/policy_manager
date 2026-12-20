@@ -56,11 +56,19 @@ function confidenceOf(rule: RefRule, via: CitationVia, negated: boolean, carried
   return Math.round((base - (negated ? NEGATED_PENALTY : 0) - (carried ? CARRIED_PENALTY : 0)) * 100) / 100;
 }
 
-/** 같은 법령조항을 두 번 인용했으면 남길 쪽 — 한꺼번에 확정할 수 있는 것, 그다음 신뢰도가 높은 것, 같으면 먼저 나온 것 */
-const rank = (c: ResolvedCitation) => (c.detail.explicit ? 10 : 0) + c.confidence;
+/**
+ * 같은 법령조항을 두 번 인용했으면 남길 쪽 — 한꺼번에 확정할 수 있는 것, 그다음 신뢰도가 높은 것, 같으면 먼저 나온 것. 옛 추천의 근거
+ * 채우기(T-249)도 저장된 근거 문구와 맞는 인용이 여럿이면 이 순서로 고른다
+ */
+export const citationRank = (c: ResolvedCitation) => (c.detail.explicit ? 10 : 0) + c.confidence;
 
-export function resolveCitations(groups: FoundGroup[], index: LawArticleIndex): { citations: ResolvedCitation[]; scanned: number } {
+/**
+ * `citations` 는 법령조항마다 하나(새 추천에 쓴다), `all` 은 찾은 차례대로 모두 — 같은 조항을 본문과 관련 법령 메모에서 다른 꼴로 인용했을 때
+ * 옛 추천의 근거 채우기(T-249)가 저장된 근거 문구와 맞는 쪽을 고른다
+ */
+export function resolveCitations(groups: FoundGroup[], index: LawArticleIndex): { citations: ResolvedCitation[]; all: ResolvedCitation[]; scanned: number } {
   const best = new Map<string, ResolvedCitation>();
+  const all: ResolvedCitation[] = [];
   let scanned = 0;
   for (const group of groups) {
     const { relationType, negated } = group.context;
@@ -87,12 +95,13 @@ export function resolveCitations(groups: FoundGroup[], index: LawArticleIndex): 
             evidenceText: found.evidenceText,
             detail: { rule: found.rule, via: hit.via, explicit, ...(negated ? { negated: true } : {}), ...(carried ? { carried: true } : {}) },
           };
+          all.push(next);
           const prev = best.get(lawArticleId);
-          if (!prev || rank(next) > rank(prev)) best.set(lawArticleId, next);
+          if (!prev || citationRank(next) > citationRank(prev)) best.set(lawArticleId, next);
         }
       }
       scanned += spread;
     }
   }
-  return { citations: [...best.values()], scanned };
+  return { citations: [...best.values()], all, scanned };
 }

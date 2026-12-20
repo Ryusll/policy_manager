@@ -105,7 +105,8 @@ export function evidenceSource(versions: VersionForEvidence[], evidence: string 
 
 /**
  * 원천을 정해 쓰는 트랜잭션 제한 — 잠그는 단계(조문·판 두 문장이 한도 3초를 나눠 쓴다)와 쓰기의 암묵적 기다림(연결 행·FK 확인, 단계마다
- * lock_timeout 3초)이 겹쳐도 기본 제한(5초)에 걸려 409 대신 500 이 되지 않게
+ * lock_timeout 3초)이 겹쳐도 기본 제한(5초)에 걸려 409 대신 500 이 되지 않게. 잠그는 단계를 더 두는 쓰기는 단계마다 한도 하나씩 늘린다
+ * (`extraLockSteps` — 옛 추천의 근거 채우기가 연결을 잡는다, T-249). 제한을 넘기면(P2028) 다시 시도할 수 있는 409 가 아니라 500 이 된다
  */
 const EVIDENCE_TX_TIMEOUT_MS = LOCK_WAIT_MS * 3;
 
@@ -118,6 +119,7 @@ export async function withHeldVersions<T>(
   db: PrismaService,
   articleId: string,
   work: (tx: Prisma.TransactionClient, versions: VersionForEvidence[], today: Date) => Promise<T>,
+  o: { extraLockSteps?: number } = {},
 ): Promise<T> {
   return db.$transaction(
     async (tx) => {
@@ -125,7 +127,7 @@ export async function withHeldVersions<T>(
       if (!versions) throw new NotFoundException('조문을 찾을 수 없습니다.');
       return work(tx, versions, todayDateOnly());
     },
-    { timeout: EVIDENCE_TX_TIMEOUT_MS },
+    { timeout: EVIDENCE_TX_TIMEOUT_MS + LOCK_WAIT_MS * (o.extraLockSteps ?? 0) },
   );
 }
 

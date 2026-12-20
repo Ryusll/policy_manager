@@ -1,77 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Prisma } from '@prisma/client';
 import { breather } from '../apps/api/src/common/breather';
-import type { PrismaService } from '../apps/api/src/common/prisma/prisma.service';
-import { LawFindService } from '../apps/api/src/law-links/law-find.service';
+import { setup } from './lawFindFake';
 
 /**
- * 인용 찾기 서비스(T-165·T-156·T-166 검토 반영) — DB 를 가짜로 두고 재는 것:
+ * 인용 찾기 서비스(T-165·T-156·T-166 검토 반영) — DB 를 가짜(lawFindFake)로 두고 재는 것:
  * 1. 조문 여럿을 훑는 사이 다른 요청이 끼어들 틈을 준다(찾기는 요청을 받는 줄기에서 돈다)
  * 2. 조 번호 없는 언급은 같은 법령의 조 번호 인용·연결이 함께 있어도 쓴다
  * 3. 인용한 조 번호가 아주 많으면 번호를 조건에 늘어놓지 않는다
+ * 옛 추천의 근거 채우기와 일괄 찾기가 세는 값(T-249)은 lawFindServiceFill 이 본다.
  * 실제 DB 를 거치는 확인(저장·다시 훑기·동시 호출·회사 경계)은 통합 시험(law-find, law-find-policy)이 한다.
  */
-
-type Row = Record<string, unknown>;
-interface FakeLink {
-  articleId: string;
-  lawArticleId: string;
-  lawArticle: { lawId: string };
-}
-
-/** 조문 id → 시행 중인 판의 본문. 등록 법령은 근로기준법 하나, 그 조항은 `lawArticles`(nodeKey) */
-function setup(contents: Record<string, string>, o: { links?: FakeLink[]; lawArticles?: string[]; onWrite?: (articleId: string) => void } = {}) {
-  const order: string[] = [];
-  const tx = {
-    // 조문·판을 잡는 문장(holdArticleVersions)과 기다림 한도를 거는 문장 — 문장으로 가른다
-    $queryRaw: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
-      const text = strings.join('?');
-      const articleId = String(values[0]);
-      if (text.includes('FROM article_versions')) {
-        return Promise.resolve([{ id: `v:${articleId}`, versionNum: 1, status: 'published', effectiveDate: null, repealedOn: null, content: contents[articleId] }]);
-      }
-      if (text.includes('FROM articles')) return Promise.resolve([{ id: articleId }]);
-      return Promise.resolve([{ prev: '0' }]);
-    }),
-    $executeRaw: vi.fn(() => Promise.resolve(1)),
-    lawLink: {
-      createManyAndReturn: vi.fn(({ data }: { data: Row[] }) => {
-        order.push(`저장 ${String(data[0].articleId)}`);
-        o.onWrite?.(String(data[0].articleId));
-        return Promise.resolve(data.map((d, i) => ({ id: `new-${String(d.articleId)}-${i}`, ...d })));
-      }),
-    },
-    lawMention: {
-      deleteMany: vi.fn((_args: { where: Row }) => Promise.resolve({ count: 0 })),
-      createMany: vi.fn(({ data }: { data: Row[] }) => Promise.resolve({ count: data.length })),
-    },
-  };
-  const prisma = {
-    law: { findMany: vi.fn(() => Promise.resolve([{ id: 'labor', lawName: '근로기준법', shortTitle: null }])) },
-    article: {
-      findMany: vi.fn(({ where }: { where: { id: { in: string[] } } }) =>
-        Promise.resolve(where.id.in.filter((id) => id in contents).map((id) => ({ id, relatedLawNote: null }))),
-      ),
-    },
-    // 오늘 시행 중인 판의 id(scan-version) — 조문마다 판 하나
-    $queryRaw: vi.fn((sql: Prisma.Sql) => Promise.resolve(sql.values.filter((v): v is string => typeof v === 'string' && v in contents).map((id) => ({ id: `v:${id}` })))),
-    articleVersion: {
-      findMany: vi.fn(({ where }: { where: { id: { in: string[] } } }) =>
-        Promise.resolve(where.id.in.map((id) => ({ id, articleId: id.slice(2), versionNum: 1, content: contents[id.slice(2)], repealedOn: null }))),
-      ),
-    },
-    lawLink: { findMany: vi.fn((_args: { where: Row }) => Promise.resolve(o.links ?? [])) },
-    lawMention: { findMany: vi.fn((_args: { where: Row }) => Promise.resolve([] as Row[])) },
-    lawArticle: {
-      findMany: vi.fn((_args: { where: { OR: Row[] } }) =>
-        Promise.resolve((o.lawArticles ?? ['60//']).map((nodeKey) => ({ id: `labor:${nodeKey}`, lawId: 'labor', nodeKey }))),
-      ),
-    },
-    $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
-  };
-  const svc = new LawFindService(prisma as unknown as PrismaService);
-  return { svc, prisma, tx, order };
-}
 
 afterEach(() => vi.restoreAllMocks());
 
