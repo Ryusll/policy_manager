@@ -5,6 +5,7 @@ import {
   collectionGap,
   documentFacts,
   formatCount,
+  itemByline,
   presetDocType,
   presetLink,
   reasonText,
@@ -27,7 +28,7 @@ import {
 } from '../apps/web/src/api/regulatory';
 import * as apiTypes from '../apps/api/src/regulatory/regulatory.types';
 import { certaintyOf, stageOn, toDocumentDto, type RegulatoryDocumentRow } from '../apps/api/src/regulatory/regulatory-view';
-import { billDoc, en, ko, lawDoc, notStarted, source, summaryOf, t } from './trendsKit';
+import { billDoc, en, ko, lawDoc, notStarted, source, summaryOf, t, tEn } from './trendsKit';
 
 /*
  * 입법 동향 화면의 판정과 문구 조립(T-243, SRS LAW-32·34) — lib/regulatoryView 의 순수 함수.
@@ -176,6 +177,35 @@ describe('닿은 까닭 문구 (T-243)', () => {
   it('키워드와 직접 담음', () => {
     expect(reasonText({ type: 'keyword', keyword: '개인정보' }, t)).toBe('키워드: 개인정보');
     expect(reasonText({ type: 'manual' }, t)).toBe('직접 담음');
+  });
+
+  it("영어는 이름 뒤에 수를 둔다 — 1건이어도 '1 mentions'처럼 복수형으로 읽히지 않게", () => {
+    expect(reasonText(law(1, 1), tEn)).toBe('Links 1 · mentions 1: 근로기준법');
+    expect(reasonText(law(1, 0), tEn)).toBe('Links 1: 근로기준법');
+    expect(reasonText(law(0, 1), tEn)).toBe('Mentions 1: 근로기준법');
+    expect(reasonText(law(3, 2), tEn)).toBe('Links 3 · mentions 2: 근로기준법');
+  });
+});
+
+describe('검토 항목의 마지막 손 (T-243)', () => {
+  const at = '2026-12-10T03:10:00.000Z';
+  const by = { id: 'u1', name: '박관리' };
+
+  it("직접 담고 아무도 고치지 않았으면 '담음' — 서버는 사람이 고치기 전까지 updatedAt 을 createdAt 과 같게 둔다", () => {
+    expect(itemByline({ createdAt: at, updatedAt: at, updatedBy: by }, t)).toBe('박관리 담음');
+    expect(itemByline({ createdAt: at, updatedAt: at, updatedBy: by }, tEn)).toBe('Added by 박관리');
+    // 같은 때를 다르게 적은 값(밀리초 생략)도 같은 때로 본다
+    expect(itemByline({ createdAt: at, updatedAt: '2026-12-10T03:10:00Z', updatedBy: by }, t)).toBe('박관리 담음');
+  });
+
+  it("고쳤으면 '수정'과 그 시각", () => {
+    expect(itemByline({ createdAt: at, updatedAt: '2026-12-18T05:00:00.000Z', updatedBy: by }, t)).toBe('박관리 · 2026-12-18 14:00 수정');
+    expect(itemByline({ createdAt: at, updatedAt: '2026-12-18T05:00:00.000Z', updatedBy: by }, tEn)).toBe('Edited by 박관리 · 2026-12-18 14:00');
+  });
+
+  it('사람이 손대지 않았으면(맞추기가 만든 항목, 지워진 계정) 적지 않는다', () => {
+    expect(itemByline({ createdAt: at, updatedAt: at, updatedBy: null }, t)).toBeNull();
+    expect(itemByline({ createdAt: at, updatedAt: '2026-12-18T05:00:00.000Z', updatedBy: null }, t)).toBeNull();
   });
 });
 

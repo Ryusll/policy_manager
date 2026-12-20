@@ -4,7 +4,7 @@ import { Pencil } from 'lucide-react';
 import { useI18n } from '../../i18n/useI18n';
 import { MEMO_MAX, REGULATORY_MUTATION, REVIEW_STATES, invalidateRegulatory, regulatoryApi, type ReviewItem, type ReviewState } from '../../api/regulatory';
 import { useMemoEdit } from '../../hooks/useTrendsLocal';
-import { actionLabelKey, reasonText, stateLabelKey, timeLabel } from '../../lib/regulatoryView';
+import { actionLabelKey, itemByline, reasonText, stateLabelKey, timeLabel } from '../../lib/regulatoryView';
 import { MEMO_CLOSED, itemSavedText, memoDirty, memoPatch, statePatch, writeFailure, type ItemPatch } from '../../lib/trendsWrite';
 import { toast } from '../../stores/toastStore';
 import DocumentSummary from './DocumentSummary';
@@ -24,6 +24,7 @@ export default function ReviewItemCard({ item }: { item: ReviewItem }) {
   const qc = useQueryClient();
   const [edit, setEdit] = useMemoEdit();
   const memo = item.memo ?? '';
+  const byline = itemByline(item, t);
 
   const save = useMutation({
     mutationKey: REGULATORY_MUTATION.saveItem,
@@ -170,7 +171,7 @@ export default function ReviewItemCard({ item }: { item: ReviewItem }) {
 
       <p className="text-[11px] text-gray-400 tabular-nums">
         {t('regulatory.items.createdAt', { at: timeLabel(item.createdAt) })}
-        {item.updatedBy && ` · ${t('regulatory.items.updatedBy', { name: item.updatedBy.name, at: timeLabel(item.updatedAt) })}`}
+        {byline && ` · ${byline}`}
       </p>
     </li>
   );

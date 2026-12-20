@@ -33,7 +33,7 @@ export default function TrendsSources({ sources }: { sources: RegulatorySourceSt
               {notice && (
                 <p
                   role="status"
-                  className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5"
+                  className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 break-keep"
                   data-testid={`trends-source-notice-${notice}`}
                 >
                   {t(`regulatory.sources.${notice}`, { hours: REGULATORY_STALE_HOURS })}

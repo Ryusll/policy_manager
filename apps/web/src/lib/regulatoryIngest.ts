@@ -80,7 +80,10 @@ export function runOutcome(result: RunResult): { ok: number; failed: number; ski
   return { ok, failed, skipped: count('not_configured'), variant: failed > 0 || matchTrouble ? 'error' : ok > 0 ? 'success' : 'info' };
 }
 
-/** 지금 수집의 결과 알림 — 수집 한 줄과 회사별 맞추기 한 줄. 맞추기 결과가 없으면 끝내지 못했다고 적고 다시 돌리게 한다 */
+/**
+ * 지금 수집의 결과 알림 — 수집 한 줄과 회사별 맞추기 한 줄을 줄을 바꿔 잇는다(알림 창이 줄 바꿈을 살린다). 맞추기 결과가
+ * 없으면 끝내지 못했다고 적고 다시 돌리게 한다
+ */
 export function runResultNotice(result: RunResult, t: Translate): { message: string; variant: NoticeVariant } {
   const o = runOutcome(result);
   const m = result.match;
@@ -88,7 +91,7 @@ export function runResultNotice(result: RunResult, t: Translate): { message: str
     t('regulatory.admin.runDone', { ok: o.ok, failed: o.failed, skipped: o.skipped }),
     m ? t('regulatory.admin.runDoneMatch', { events: m.events, items: m.items, notified: m.notified, failed: m.failed }) : t('regulatory.admin.runMatchFailed'),
   ];
-  return { message: lines.join(' '), variant: o.variant };
+  return { message: lines.join('\n'), variant: o.variant };
 }
 
 /** 응답 없이 끝난 요청에 axios 가 붙이는 코드 — 대기 시간 초과와 연결 끊김 */

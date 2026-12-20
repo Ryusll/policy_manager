@@ -39,6 +39,8 @@ describe('원천 상태 줄 (T-243, SRS LAW-34)', () => {
       const html = render(createElement(TrendsSources, { sources: [notStarted('assembly_bill', configured), source('moleg_law')] }));
       const row = inside(html, 'trends-source-assembly_bill', '</li>');
       expect(tagOf(row, 'trends-source-notice-notStarted'), String(configured)).toContain('role="status"');
+      // 좁은 화면에서 '문의해 주세/요'처럼 낱말 중간에서 줄이 바뀌지 않게
+      expect(tagOf(row, 'trends-source-notice-notStarted')).toContain('break-keep');
       expect(textOf(row)).toContain('아직 수집을 시작하지 않았습니다. 아스트룸에 문의해 주세요.');
       expect(textOf(row)).not.toMatch(/마지막 수집|문서 0건/);
       // 고객 화면에는 운영 사정을 싣지 않는다
@@ -182,6 +184,15 @@ describe('검토 항목 카드 (T-243, SRS LAW-33·34)', () => {
     const none = card();
     expect(none).not.toContain('trends-item-memo');
     expect(textOf(none)).toContain('메모 쓰기');
+  });
+
+  it("직접 담고 아무도 고치지 않은 항목은 '담음' — 담기만 했는데 고친 것처럼 '수정'으로 적지 않는다", () => {
+    // 서버는 사람이 고치기 전까지 updatedAt 을 createdAt 과 같게 두고, 직접 담은 사람을 updatedBy 에 적는다
+    const added = textOf(card({ matchReasons: [{ type: 'manual' }], updatedBy: { id: 'u1', name: '박관리' } }));
+    expect(added).toContain('2026-12-10 12:10 올라옴 · 박관리 담음');
+    expect(added).not.toContain('수정');
+    // 맞추기가 만들고 아무도 손대지 않은 항목에는 사람 이름이 없다
+    expect(textOf(card())).toMatch(/2026-12-10 12:10 올라옴\s*$/);
   });
 
   it('제안 검토 셋 — 제정 검토·개정 검토·내용 확인, 까닭을 풀이로 단다', () => {

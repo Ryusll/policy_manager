@@ -10,6 +10,7 @@ import { LawLinkOrigin } from '../apps/web/src/components/law-links/LawLinkReaso
 import { LawLinksPanel } from '../apps/web/src/components/LawLinksPanel';
 import RegisterLawModal from '../apps/web/src/components/RegisterLawModal';
 import { lawLinkFindMessages } from '../apps/web/src/i18n/messages.lawLinkFind';
+import { messages } from '../apps/web/src/i18n/messages';
 
 /*
  * 조문 패널(걸린 법)에 더한 것 (T-166·T-165·T-156, SRS LAW-26) — 자동 찾기 결과(읽은 버전, 등록되지 않은 법령, 법령 단위 언급),
@@ -111,8 +112,18 @@ describe('연결 한 줄의 출처 표시 (T-166)', () => {
     expect(bulk).toContain(`<span class="sr-only">${ko['lawLinkFind.origin.label']} </span>`);
     expect(bulk).not.toContain('data-reason='); // 확정된 연결에는 까닭 배지를 달지 않는다
     expect(origin({ confirmState: 'confirmed', suggestSource: 'person', confirmMethod: 'single' })).toContain('직접 연결 · 하나씩 확정');
-    expect(origin({ confirmState: 'confirmed', suggestSource: null, confirmMethod: null })).toContain('출처 기록 없음 · 확정 방식 기록 없음');
+    expect(origin({ confirmState: 'confirmed', suggestSource: null, confirmMethod: null })).toContain('연결 경로 기록 없음 · 확정 방식 기록 없음');
     expect(origin({ confirmState: 'confirmed' })).toBe('');
+  });
+
+  it("연결 경로 줄은 바로 위 근거 판 줄('출처 v1')과 같은 낱말을 쓰지 않는다 — 한 연결에서 '출처'가 두 뜻으로 읽히지 않게", () => {
+    const en = lawLinkFindMessages.en;
+    expect(messages.ko['evidenceSource.label']).toContain('출처');
+    expect(messages.en['evidenceSource.label']).toContain('Source');
+    for (const key of ['lawLinkFind.origin.label', 'lawLinkFind.source.unknown'] as const) {
+      expect(ko[key]).not.toContain('출처');
+      expect(en[key]).not.toMatch(/source/i);
+    }
   });
 
   it('반려한 연결에는 아무것도 보이지 않는다', () => {

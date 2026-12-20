@@ -54,7 +54,7 @@ describe('수집 패널 — 지금 수집 (T-243)', () => {
     await settled(screen);
     expect(LONG_WAIT.timeout).toBe(600_000);
     expect(http.post.mock.calls).toEqual([['/platform-admin/regulatory/run', {}, LONG_WAIT]]);
-    expect(toasts).toEqual([['수집을 마쳤습니다. 성공 2 · 실패 0 · 설정 필요 0 회사별 맞추기: 변경 기록 14건, 검토 항목 5건, 알림 2건, 실패 0곳', 'success', 8000]]);
+    expect(toasts).toEqual([['수집을 마쳤습니다. 성공 2 · 실패 0 · 설정 필요 0\n회사별 맞추기: 변경 기록 14건, 검토 항목 5건, 알림 2건, 실패 0곳', 'success', 8000]]);
     expect(screen.invalidate.mock.calls).toEqual([[{ queryKey: ['regulatory'] }]]);
   });
 
@@ -79,7 +79,7 @@ describe('수집 패널 — 지금 수집 (T-243)', () => {
     press(screen, 'regulatory-ingest-run-all');
     await settled(screen);
     expect(toasts).toEqual([
-      ["수집을 마쳤습니다. 성공 1 · 실패 0 · 설정 필요 0 회사별 맞추기는 끝내지 못했습니다. 검토 항목과 알림이 빠졌을 수 있으니 '회사별 맞추기 다시 돌리기'를 눌러 주세요.", 'error', 8000],
+      ["수집을 마쳤습니다. 성공 1 · 실패 0 · 설정 필요 0\n회사별 맞추기는 끝내지 못했습니다. 검토 항목과 알림이 빠졌을 수 있으니 '회사별 맞추기 다시 돌리기'를 눌러 주세요.", 'error', 8000],
     ]);
   });
 

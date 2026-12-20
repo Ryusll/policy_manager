@@ -41,7 +41,8 @@ export default function ToastHost() {
                 item.variant === 'info' && 'text-navy-600',
               )}
             />
-            <p className="flex-1 leading-snug">{item.message}</p>
+            {/* 문구의 줄 바꿈만 살린다(공백은 보통처럼 접는다) — 두 줄로 된 결과 알림이 한 문장으로 붙어 읽히지 않게 */}
+            <p className="flex-1 leading-snug whitespace-pre-line">{item.message}</p>
             <button
               type="button"
               onClick={() => dismiss(item.id)}

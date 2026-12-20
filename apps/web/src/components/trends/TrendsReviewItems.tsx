@@ -51,7 +51,9 @@ export default function TrendsReviewItems({ filter, onChange, sources, onAddKeyw
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-gray-600">{t('regulatory.items.note')}</p>
+      <p className="text-xs text-gray-600 break-keep" data-testid="trends-items-note">
+        {t('regulatory.items.note')}
+      </p>
       <div role="group" aria-label={t('regulatory.items.filterLabel')} className="flex flex-wrap gap-1.5">
         {ITEM_FILTER_STATES.map((s) => (
           <FilterChip key={s} pressed={filter.state === s} onClick={() => onChange({ state: s })} testId={`trends-items-filter-${s}`}>

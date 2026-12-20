@@ -93,22 +93,28 @@ describe('실행 결과와 실패의 갈래 (T-243)', () => {
     expect(runOutcome({ runs: [run({ status: 'not_configured' })], match: null }).variant).toBe('error');
   });
 
-  it('지금 수집의 결과 알림 — 수집 한 줄과 회사별 맞추기 한 줄(실패한 회사 수까지)', () => {
+  it('지금 수집의 결과 알림 — 수집 한 줄과 회사별 맞추기 한 줄(실패한 회사 수까지)을 줄을 바꿔 잇는다', () => {
     expect(runResultNotice({ runs: TWO, match: MATCH }, t)).toEqual({
-      message: '수집을 마쳤습니다. 성공 2 · 실패 0 · 설정 필요 0 회사별 맞추기: 변경 기록 14건, 검토 항목 5건, 알림 2건, 실패 0곳',
+      message: '수집을 마쳤습니다. 성공 2 · 실패 0 · 설정 필요 0\n회사별 맞추기: 변경 기록 14건, 검토 항목 5건, 알림 2건, 실패 0곳',
       variant: 'success',
     });
     expect(runResultNotice({ runs: TWO, match: { ...MATCH, failed: 2 } }, t)).toEqual({
-      message: '수집을 마쳤습니다. 성공 2 · 실패 0 · 설정 필요 0 회사별 맞추기: 변경 기록 14건, 검토 항목 5건, 알림 2건, 실패 2곳',
+      message: '수집을 마쳤습니다. 성공 2 · 실패 0 · 설정 필요 0\n회사별 맞추기: 변경 기록 14건, 검토 항목 5건, 알림 2건, 실패 2곳',
       variant: 'error',
     });
+  });
+
+  it("알림 창은 문구의 줄 바꿈을 살린다 — '… 설정 필요 0 회사별 맞추기'처럼 두 줄이 한 문장으로 붙어 읽히지 않게", () => {
+    // 서버 그리기에서는 zustand 가 처음 상태(빈 목록)만 읽어 알림 창을 그릴 수 없다 — 문구를 그리는 줄을 본다
+    const host = src('apps/web/src/components/ui/ToastHost.tsx');
+    expect(host).toMatch(/<p className="[^"]*\bwhitespace-pre-line\b[^"]*">\{item\.message\}<\/p>/);
   });
 
   it("맞추기 결과가 없으면 끝내지 못했다고 알리고 '회사별 맞추기 다시 돌리기'를 누르게 한다 — 수집만 됐다고 넘어가지 않는다", () => {
     const notice = runResultNotice({ runs: TWO, match: null }, t);
     expect(notice.variant).toBe('error');
     expect(notice.message).toBe(
-      "수집을 마쳤습니다. 성공 2 · 실패 0 · 설정 필요 0 회사별 맞추기는 끝내지 못했습니다. 검토 항목과 알림이 빠졌을 수 있으니 '회사별 맞추기 다시 돌리기'를 눌러 주세요.",
+      "수집을 마쳤습니다. 성공 2 · 실패 0 · 설정 필요 0\n회사별 맞추기는 끝내지 못했습니다. 검토 항목과 알림이 빠졌을 수 있으니 '회사별 맞추기 다시 돌리기'를 눌러 주세요.",
     );
     // 안내가 가리키는 버튼 이름이 실제 버튼과 같다
     expect(ko['regulatory.admin.runMatchFailed']).toContain(`'${ko['regulatory.admin.match']}'`);

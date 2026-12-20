@@ -16,6 +16,7 @@ import {
   type RegulatoryDocument,
   type RegulatorySourceStatus,
   type RegulatorySummary,
+  type ReviewItem,
   type ReviewState,
   type SuggestedAction,
 } from '../api/regulatory';
@@ -183,6 +184,18 @@ export function safeExternalUrl(url: string | null | undefined): string | null {
  */
 export function timeLabel(iso: string): string {
   return Number.isNaN(new Date(iso).getTime()) ? iso : kstDateTime(iso);
+}
+
+/**
+ * 검토 항목 카드 끝의 사람 한 줄 — 직접 담고 아무도 고치지 않았으면 '박관리 담음', 고쳤으면 '박관리 · 시각 수정'.
+ * 서버는 사람이 고치기 전까지 updatedAt 을 createdAt 과 같게 두고(맞추기·키워드 소급은 올리지 않는다), 직접 담은 사람을
+ * updatedBy 에 적는다. 사람이 손대지 않은 항목(맞추기가 만든 것, 지워진 계정)은 null
+ */
+export function itemByline(item: Pick<ReviewItem, 'createdAt' | 'updatedAt' | 'updatedBy'>, t: Translate): string | null {
+  if (!item.updatedBy) return null;
+  const untouched = new Date(item.updatedAt).getTime() === new Date(item.createdAt).getTime();
+  if (untouched) return t('regulatory.items.addedBy', { name: item.updatedBy.name });
+  return t('regulatory.items.updatedBy', { name: item.updatedBy.name, at: timeLabel(item.updatedAt) });
 }
 
 /** 건수 표기 — 세 자리마다 쉼표(두 언어 같다) */

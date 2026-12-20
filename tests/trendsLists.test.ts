@@ -41,6 +41,8 @@ describe('우리 회사 검토 항목 탭 (T-243, SRS LAW-33·34)', () => {
     expect(html.match(/data-testid="trends-item"/g)).toHaveLength(2);
     // 검토 항목이 알림과 목록일 뿐이라는 안내
     expect(textOf(html)).toContain('규정은 바뀌지 않으며');
+    // 좁은 화면에서 '규/정'처럼 낱말 중간에서 줄이 바뀌지 않게
+    expect(tagOf(html, 'trends-items-note')).toContain('break-keep');
   });
 
   it('주소의 상태 거르기대로 그 목록을 읽는다 — 검토 완료', () => {

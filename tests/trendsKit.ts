@@ -23,6 +23,8 @@ export const en = messages.en as Record<string, string>;
 
 /** 한국어 문구 표로 푸는 t — 화면의 useI18n 과 같은 `{이름}` 치환 */
 export const t: Translate = (key, vars) => (ko[key] ?? key).replace(/\{(\w+)\}/g, (_m, name: string) => String(vars?.[name] ?? `{${name}}`));
+/** 영어 문구 표로 푸는 t — 영어에 없는 키는 화면처럼 한국어로 */
+export const tEn: Translate = (key, vars) => (en[key] ?? ko[key] ?? key).replace(/\{(\w+)\}/g, (_m, name: string) => String(vars?.[name] ?? `{${name}}`));
 
 /** 심사 중인 법률안 한 건 */
 export function billDoc(over: Partial<RegulatoryDocument> = {}): RegulatoryDocument {
