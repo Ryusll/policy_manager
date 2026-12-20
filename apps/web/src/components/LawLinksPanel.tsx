@@ -9,7 +9,7 @@
  * 이 패널은 기계가 따라갈 수 있는 구조화된 연결을 별도로 쌓는다(설계안 참고).
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { clsx } from 'clsx';
 import { Loader2, Plus, Sparkles, Trash2, X } from 'lucide-react';
@@ -17,6 +17,11 @@ import { lawLinksApi, RELATION_TYPE_LABEL, type LawRelationType } from '../api/l
 import { lawsApi } from '../api/laws';
 import EvidenceSource from './EvidenceSource';
 import { invalidateAmendmentCounts } from '../api/amendmentSummary';
+import { useI18n } from '../i18n/useI18n';
+import { relationKey } from '../lib/lawLinkFind';
+import { ArticleFindResult } from './law-links/ArticleFindResult';
+import { LawLinkEdit } from './law-links/LawLinkEdit';
+import { LawLinkOrigin } from './law-links/LawLinkReasonBadges';
 
 /** `LawDetailPage`(법령 상세, "영향받는 우리 조문")에서도 같은 배지를 쓴다 */
 export function ConfirmBadge({ state }: { state: 'suggested' | 'confirmed' | 'rejected' }) {
@@ -36,15 +41,21 @@ export function LawLinksPanel({
   articleId,
   currentVersionId,
   canEdit,
+  onFindPolicy,
+  policyFindOpen,
 }: {
   articleId: string;
   /** 조문의 오늘 시행 버전 — 버전을 처리해 바뀌면 목록을 다시 받는다(T-177 — "지금 버전"·근거 문구 알림이 그 버전 기준이다) */
   currentVersionId: string | null;
   canEdit: boolean;
+  /** 규정 전체 법령 인용 찾기 창을 연다(T-166) — 조문 하나씩 찾던 자리에서 규정 전체로 넘어가는 길 */
+  onFindPolicy?: () => void;
+  /** 그 창이 떠 있는가 — 창에서 법령을 등록하거나 확정하면 여기 남은 찾기 결과가 낡으므로 지운다 */
+  policyFindOpen?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
   const [showAddForm, setShowAddForm] = useState(false);
-  const [error, setError] = useState('');
 
   const linksKey = ['law-links', 'by-article', articleId, currentVersionId];
   const linksQuery = useQuery({
@@ -65,20 +76,16 @@ export function LawLinksPanel({
     mutationFn: (id: string) => lawLinksApi.remove(id),
     onSuccess: invalidate,
   });
+  // 어느 조문을 찾았는지를 요청 값으로 둔다 — 다른 조문으로 옮겨 가면 앞 조문의 결과(읽은 버전·등록되지 않은 법령)를 보이지 않는다
   const suggestMutation = useMutation({
-    mutationFn: () => lawLinksApi.suggest(articleId),
-    onSuccess: (result) => {
-      void invalidate();
-      setError('');
-      if (result.created.length === 0) {
-        setError(
-          result.scanned > 0
-            ? '본문에서 법령 인용을 찾았지만, 등록된 법령 중 일치하는 조문이 없습니다. 먼저 법령을 등록하세요.'
-            : '본문에서 법령 인용 패턴(「OO법」 제N조 등)을 찾지 못했습니다.',
-        );
-      }
-    },
+    mutationFn: (id: string) => lawLinksApi.suggest(id),
+    // 찾은 조문의 목록을 다시 받는다 — 찾는 사이 다른 조문으로 옮겨 갔어도 그 조문의 것을
+    onSuccess: (_result, id) => Promise.all([queryClient.invalidateQueries({ queryKey: ['law-links', 'by-article', id] }), invalidateAmendmentCounts(queryClient)]),
   });
+  const found = suggestMutation.variables === articleId ? suggestMutation : null;
+  // 찾기 결과는 그 조문을 보고 있는 동안만 둔다 — 다른 조문에 다녀오거나 규정 전체 찾기 창을 열면 지운다(등록되지 않은 법령 목록이 낡는다)
+  const resetFound = suggestMutation.reset;
+  useEffect(() => resetFound(), [articleId, policyFindOpen, resetFound]);
 
   if (!canEdit) return null;
 
@@ -90,12 +97,17 @@ export function LawLinksPanel({
         <span className="text-[11px] font-semibold text-gray-700">
           걸린 법{links.length > 0 && <span className="text-gray-400 font-normal"> ({links.length})</span>}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5">
+          {onFindPolicy && (
+            <button type="button" className="text-[11px] text-navy-700 hover:underline" onClick={onFindPolicy} title={t('lawLinkFind.openFromPanelTitle')}>
+              {t('lawLinkFind.openFromPanel')}
+            </button>
+          )}
           <button
             type="button"
             className="text-[11px] text-navy-700 hover:underline inline-flex items-center gap-0.5 disabled:opacity-50"
             disabled={suggestMutation.isPending}
-            onClick={() => suggestMutation.mutate()}
+            onClick={() => suggestMutation.mutate(articleId)}
             title="본문에서 「OO법」 제N조 같은 인용을 찾아 추천합니다"
           >
             {suggestMutation.isPending ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
@@ -112,9 +124,13 @@ export function LawLinksPanel({
         </div>
       </div>
 
-      {error && (
-        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">{error}</p>
-      )}
+      {/* 자동 찾기 결과 — 새 추천, 읽은 버전, 등록되지 않은 법령·법령 단위 언급(T-166·T-165·T-156) */}
+      <ArticleFindResult
+        result={found?.data}
+        error={found?.error ?? null}
+        busy={suggestMutation.isPending}
+        onRescan={() => suggestMutation.mutate(articleId)}
+      />
 
       {linksQuery.isLoading && <p className="text-[11px] text-gray-400">불러오는 중…</p>}
       {!linksQuery.isLoading && links.length === 0 && !showAddForm && (
@@ -139,7 +155,7 @@ export function LawLinksPanel({
                       법령에서 삭제됨
                     </span>
                   )}
-                  <span className="text-[10px] text-gray-500">{RELATION_TYPE_LABEL[link.relationType]}</span>
+                  <span className="text-[10px] text-gray-500">{t(relationKey(link.relationType))}</span>
                 </div>
                 {link.evidenceText && (
                   <p className="text-[10px] text-gray-500 mt-0.5 truncate" title={link.evidenceText}>
@@ -147,6 +163,9 @@ export function LawLinksPanel({
                   </p>
                 )}
                 {link.evidenceText && <EvidenceSource source={link.evidenceVersion} target={link.articleCurrentVersion} />}
+                {/* 추천이면 까닭 배지, 확정이면 추천 출처·확정 방식 — 그 아래 관계 유형·적용 범위 수정(T-166) */}
+                <LawLinkOrigin link={link} />
+                <LawLinkEdit link={link} onSaved={() => void invalidate()} />
               </div>
               <button
                 type="button"

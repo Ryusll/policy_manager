@@ -1,4 +1,5 @@
 import client from './client';
+import type { ArticleSuggestResult, ConfirmMethod, SuggestDetail, SuggestSource } from './lawLinkFind';
 
 /**
  * 법령 관계 정보 (T-101). 테넌트별 — `LawLink`가 tenantId를 갖는다(ADR-0020).
@@ -46,6 +47,12 @@ export type LawLink = {
   confirmState: ConfirmState;
   confirmedBy: string | null;
   confirmedAt: string | null;
+  /** 추천 출처(T-166) — 자동 찾기·사람이 직접 만든 연결. 기록이 없으면 null */
+  suggestSource?: SuggestSource | null;
+  /** 자동 찾기가 인용을 어떻게 찾았는가(T-166) — 이 값을 남기기 전에 만든 추천은 null */
+  suggestDetail?: SuggestDetail | null;
+  /** 확정 방식(T-166) — 하나씩·한꺼번에. 확정 전·반려는 null */
+  confirmMethod?: ConfirmMethod | null;
   createdAt: string;
   updatedAt: string;
   /** byArticle 조회에만 실린다 */
@@ -83,6 +90,7 @@ export const lawLinksApi = {
     }>,
   ): Promise<LawLink> => client.patch(`/law-links/${id}`, dto).then((r) => r.data),
   remove: (id: string): Promise<{ ok: true }> => client.delete(`/law-links/${id}`).then((r) => r.data),
-  suggest: (articleId: string): Promise<{ created: LawLink[]; scanned: number }> =>
+  /** 읽은 버전·법령 단위 언급·등록되지 않은 법령이 함께 온다(T-165·T-156 — `ArticleSuggestResult`) */
+  suggest: (articleId: string): Promise<ArticleSuggestResult> =>
     client.post('/law-links/suggest', { articleId }).then((r) => r.data),
 };

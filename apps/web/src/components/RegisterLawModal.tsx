@@ -25,11 +25,21 @@ import { EmptyState } from './ui/EmptyState';
 import { LoadingBlock } from './ui/LoadingBlock';
 import LawGoKrNotConfigured from './LawGoKrNotConfigured';
 
-export default function RegisterLawModal({ onClose }: { onClose: () => void }) {
+type Props = {
+  onClose: () => void;
+  /** 이 이름으로 찾은 채 연다(T-166) — 법령 인용 찾기가 짚은 '등록되지 않은 법령'을 바로 등록할 때. 없으면 빈 검색 칸으로 연다 */
+  initialQuery?: string;
+  /** 등록이 끝났을 때(이미 추적 중이던 법령이어도) — 부른 쪽이 인용을 다시 찾는다 */
+  onRegistered?: () => void;
+};
+
+export default function RegisterLawModal({ onClose, initialQuery, onRegistered }: Props) {
   const qc = useQueryClient();
   const { t } = useI18n();
-  const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
+  // 받은 이름은 검색 칸 상한까지만 — 넘으면 서버가 검색을 거절한다
+  const first = (initialQuery ?? '').trim().slice(0, LAW_SEARCH_QUERY_MAX);
+  const [input, setInput] = useState(first);
+  const [query, setQuery] = useState(first);
   const [error, setError] = useState('');
 
   const { data: config } = useQuery({ queryKey: ['lawgokr', 'status'], queryFn: lawGoKrApi.status });
@@ -60,6 +70,7 @@ export default function RegisterLawModal({ onClose }: { onClose: () => void }) {
       void qc.invalidateQueries({ queryKey: ['laws', 'list'] });
       setError('');
       onClose();
+      onRegistered?.();
       toast(
         // T-151: 이 법령을 이미 다른 판으로 추적 중이면 새로 만들지 않고 그 법령을 돌려준다
         // T-150: 요청한 판이 현행이 아니면 현행 판으로 등록했다 — 시행 예정 개정은 다음 동기화가 변경으로 받는다

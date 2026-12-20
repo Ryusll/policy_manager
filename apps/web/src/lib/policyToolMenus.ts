@@ -142,6 +142,8 @@ export type MoreMenuInput = {
   policyId: string;
   onReasons: () => void;
   onCrossCompare: () => void;
+  /** 규정 전체 법령 인용 찾기 창을 연다(T-166) — 넘긴 화면에서만 항목을 둔다 */
+  onLawFind?: () => void;
 };
 
 export function moreMenu(i: MoreMenuInput): MenuItem[] {
@@ -149,6 +151,10 @@ export function moreMenu(i: MoreMenuInput): MenuItem[] {
     { kind: 'action', key: 'reasons', label: i.t('policyDetail.more.reasons'), onSelect: i.onReasons },
     { kind: 'action', key: 'crossCompare', label: i.t('policyDetail.more.crossCompare'), onSelect: i.onCrossCompare },
   ];
+  // 법령 인용 찾기·한꺼번에 확정(T-166) — 관리자·편집자만. 편집 권한이 있다고 잘못 넘어와도 역할로 다시 거른다(서버도 열람자를 막는다)
+  if (i.onLawFind && i.canEdit && (i.role === 'admin' || i.role === 'editor')) {
+    items.push({ kind: 'action', key: 'lawFind', label: i.t('lawLinkFind.open'), hint: i.t('lawLinkFind.openHint'), onSelect: i.onLawFind });
+  }
   // 규정체계도는 규정 목록 화면이다 — 열람자는 열 수 없다
   if (roleCanOpen(i.role, '/policies')) items.push({ kind: 'link', key: 'hierarchy', to: '/policies', label: i.t('policyDetail.more.hierarchy') });
   // 원문 다시 가져오기(재파싱, T-110) — 판정은 쿼리를 뗀 경로로(쿼리가 붙으면 열람자 판정이 규정 상세로 읽는다)

@@ -61,6 +61,7 @@ import {
   formatArticleHeading,
 } from '../lib/articleHeading';
 import CrossPolicyComparePanel from '../components/CrossPolicyComparePanel';
+import PolicyLawFindModal from '../components/law-links/PolicyLawFindModal';
 import { buildPolicyPlainText, policyPlainTextFilename } from '../lib/policyPlainText';
 import { sortAppendices } from '../lib/appendixOrder';
 import { asOfViewState } from '../lib/asOfView';
@@ -618,6 +619,8 @@ function PolicyDetailView() {
   // 본문 글자 크기(T-75). 초기값을 저장소에서 바로 읽어 첫 렌더부터 적용한다.
   const [bodyScale, setBodyScale] = useState(loadBodyScale);
   const [showCrossCompare, setShowCrossCompare] = useState(false);
+  // 규정 전체 법령 인용 찾기 창(T-166) — 더보기 메뉴와 조문 패널(걸린 법)에서 연다
+  const [showLawFind, setShowLawFind] = useState(false);
   const [showAttachmentsModal, setShowAttachmentsModal] = useState(false);
   const [showFullTextModal, setShowFullTextModal] = useState(false);
   const [showPlanModal, setShowPlanModal] = useState(false);
@@ -2246,7 +2249,7 @@ function PolicyDetailView() {
       },
       onDictionary: openStdKoreanDict,
     }),
-    moreItems: moreMenu({ t, role: user?.role, canEdit, policyId: policy.id, onReasons: () => setShowRevisionReasons(true), onCrossCompare: () => setShowCrossCompare(true) }),
+    moreItems: moreMenu({ t, role: user?.role, canEdit, policyId: policy.id, onReasons: () => setShowRevisionReasons(true), onCrossCompare: () => setShowCrossCompare(true), onLawFind: () => setShowLawFind(true) }),
   };
 
   return (
@@ -3582,7 +3585,7 @@ function PolicyDetailView() {
                           </div>
                         </div>
                       )}
-                      {selectedArticle && <LawLinksPanel articleId={selectedArticle.id} currentVersionId={currentVersionId} canEdit={canEdit} />}
+                      {selectedArticle && <LawLinksPanel articleId={selectedArticle.id} currentVersionId={currentVersionId} canEdit={canEdit} onFindPolicy={() => setShowLawFind(true)} policyFindOpen={showLawFind} />}
                     </div>
                   </section>
                 )}
@@ -3977,7 +3980,7 @@ function PolicyDetailView() {
                         </div>
                       </div>
                     )}
-                    {selectedArticle && <LawLinksPanel articleId={selectedArticle.id} currentVersionId={currentVersionId} canEdit={canEdit} />}
+                    {selectedArticle && <LawLinksPanel articleId={selectedArticle.id} currentVersionId={currentVersionId} canEdit={canEdit} onFindPolicy={() => setShowLawFind(true)} policyFindOpen={showLawFind} />}
                   </div>
                 </div>
               )}
@@ -4407,6 +4410,19 @@ function PolicyDetailView() {
           policyId={policy.id}
           policyTitle={`${policy.code} ${policy.title}`}
           onClose={() => setShowCrossCompare(false)}
+        />
+      )}
+
+      {/* 규정 전체 법령 인용 찾기·한꺼번에 확정(T-166) — 관리자·편집자만. '조문 열기'는 창을 닫고 그 조문으로 간다 */}
+      {showLawFind && canEdit && policy && (
+        <PolicyLawFindModal
+          policyId={policy.id}
+          policyTitle={`${policy.code} ${policy.title}`}
+          onClose={() => setShowLawFind(false)}
+          onOpenArticle={(articleId) => {
+            setShowLawFind(false);
+            jumpToArticle(articleId);
+          }}
         />
       )}
 
