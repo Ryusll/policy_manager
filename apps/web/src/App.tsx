@@ -20,6 +20,7 @@ import LawsPage from './pages/LawsPage';
 import LawDetailPage from './pages/LawDetailPage';
 import AmendmentsPage from './pages/AmendmentsPage';
 import AmendmentDetailPage from './pages/AmendmentDetailPage';
+import TrendsPage from './pages/TrendsPage';
 import ToastHost from './components/ui/ToastHost';
 import ForcePasswordChangePage from './pages/ForcePasswordChangePage';
 import { privateRouteRedirect } from './lib/viewerAccess';
@@ -71,6 +72,8 @@ export default function App() {
           <Route path="laws/:id" element={<LawDetailPage />} />
           <Route path="amendments" element={<AmendmentsPage />} />
           <Route path="amendments/:id" element={<AmendmentDetailPage />} />
+          {/* 입법 동향(T-243) — 관리자·편집자만. 열람자는 PrivateRoute 가 통합검색으로 돌려보낸다 */}
+          <Route path="trends" element={<TrendsPage />} />
           <Route path="admin" element={<PlatformAdminPage />} />
           <Route path="platform-admin" element={<PlatformAdminPage />} />
           <Route path="about" element={<AboutPage />} />

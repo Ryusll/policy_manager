@@ -2,6 +2,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   FileDiff,
   FileText,
+  Landmark,
   LayoutDashboard,
   MessageCircleQuestion,
   PlugZap,
@@ -35,6 +36,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   'nav-policies': FileText,
   'nav-laws': Scale,
   'nav-amendments': FileDiff,
+  'nav-trends': Landmark,
   'nav-search': Search,
   'nav-ask': MessageCircleQuestion,
   'nav-variables': Variable,
@@ -77,9 +79,11 @@ export function DesktopNavView({ ctx }: { ctx: NavContext }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const nav = useShownNav(ctx);
+  // 업무 메뉴가 일곱(T-243)이 되어 좁은 데스크톱 폭(lg, 1024px~)에서는 항목 사이를 조금 줄인다 — 영어 이름으로는 px-5 에서
+  // 메뉴가 1025px 이 되어 화면이 가로로 밀렸다. 넓은 화면(xl~)은 그대로다
   const linkClass = (active: boolean) =>
     clsx(
-      'flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition-colors',
+      'flex items-center gap-2 px-4 xl:px-5 py-3 text-sm font-medium border-b-2 transition-colors',
       active ? 'border-gold-500 text-white' : 'border-transparent text-navy-300 hover:text-white hover:border-navy-400',
     );
   // 지금 화면의 메뉴 항목 — 라우터와 같은 꼴로 본다(대소문자·옛 주소 /platform-admin 도 같은 항목)

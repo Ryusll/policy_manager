@@ -41,8 +41,8 @@ describe('열람자가 들어갈 수 있는 화면 (T-172)', () => {
     }
   });
 
-  it('그 밖의 화면은 막는다 — 대시보드, 규정 목록, 법령, 개정 검토, 변수, 설정, 연동, 감사 로그, 관리', () => {
-    for (const path of ['/', '/policies', '/laws', '/laws/1', '/amendments', '/amendments/1', '/variables', '/settings', '/integrations', '/audit-logs', '/admin', '/platform-admin']) {
+  it('그 밖의 화면은 막는다 — 대시보드, 규정 목록, 법령, 개정 검토, 입법 동향(T-243), 변수, 설정, 연동, 감사 로그, 관리', () => {
+    for (const path of ['/', '/policies', '/laws', '/laws/1', '/amendments', '/amendments/1', '/trends', '/trends/', '/Trends', '/variables', '/settings', '/integrations', '/audit-logs', '/admin', '/platform-admin']) {
       expect(viewerCanOpen(path), path).toBe(false);
     }
   });

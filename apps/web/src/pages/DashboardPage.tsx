@@ -10,6 +10,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { EmptyState } from '../components/ui/EmptyState';
 import DashboardStatCards from '../components/dashboard/DashboardStatCards';
 import LawAmendmentSection from '../components/dashboard/LawAmendmentSection';
+import TrendsEntry from '../components/dashboard/TrendsEntry';
 import DashboardAskEntry from '../components/DashboardAskEntry';
 
 type UserRole = 'admin' | 'editor' | 'viewer';
@@ -92,6 +93,8 @@ export default function DashboardPage() {
       {/* 지표 카드 넷과 늘 보이는 법령 개정 구역(T-213, SRS LAW-29·LAW-19) — 관리자·편집자만(열람자는 개정 후보·연결을 보지 않는다) */}
       {canCreate && <DashboardStatCards />}
       {canCreate && <LawAmendmentSection />}
+      {/* 입법 동향 입구(T-243, SRS LAW-34) — 확인 전 검토 항목 수와 최근 7일 숫자. 조회가 실패하면 구역이 스스로 숨는다 */}
+      {canCreate && <TrendsEntry />}
 
       {/* 관리자·편집자에게는 늘 그린다 — 지표 카드 '사내 시행 예정'이 가리키는 곳(#dashboard-scheduled)이 비어도 있어야 한다 */}
       {(canCreate || revised.length > 0 || upcoming.length > 0) && (

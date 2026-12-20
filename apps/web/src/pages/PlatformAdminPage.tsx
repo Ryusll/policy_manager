@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { platformAdminApi } from '../api/platformAdmin';
 import { usePlatformBranding } from '../hooks/usePlatformBranding';
 import LawSyncPanel from '../components/LawSyncPanel';
+import RegulatoryIngestPanel from '../components/platform/RegulatoryIngestPanel';
 import TenantProvisionPanel from '../components/TenantProvisionPanel';
 
 export default function PlatformAdminPage() {
@@ -168,6 +169,9 @@ export default function PlatformAdminPage() {
       <TenantProvisionPanel />
 
       <LawSyncPanel />
+
+      {/* 입법 동향 수집(T-243, SRS LAW-31) — 원천 상태, 지금 수집, 실행 이력 */}
+      <RegulatoryIngestPanel />
 
       <div className="bg-white border border-gray-300 shadow-sm p-3 space-y-3">
         <div>

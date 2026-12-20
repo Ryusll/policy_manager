@@ -18,7 +18,8 @@ import { messages } from '../apps/web/src/i18n/messages';
 const ROOT = join(__dirname, '..');
 const src = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
-const MAIN = ['/', '/policies', '/laws', '/amendments', '/search', '/ask'];
+// 입법 동향(/trends)은 T-243 에서 더한 업무 메뉴 — 따로 노출 조건이 없고, 열람자만 열지 못한다(roleCanOpen)
+const MAIN = ['/', '/policies', '/laws', '/amendments', '/trends', '/search', '/ask'];
 const ADMIN = ['/variables', '/settings', '/integrations', '/audit-logs', '/admin'];
 
 /**
@@ -71,9 +72,10 @@ describe('역할·플랜·규정 질문 설정별 메뉴 — 노출 조건은 �
     expect(MATRIX).toHaveLength(72);
   });
 
-  it('모든 조건을 갖춘 관리자 — 업무 메뉴 여섯, 관리 묶음 다섯', () => {
+  it('모든 조건을 갖춘 관리자 — 업무 메뉴 일곱(개정 검토 다음에 입법 동향, T-243), 관리 묶음 다섯', () => {
     const { main, admin } = navItemsFor({ role: 'admin', platformRole: 'global_admin', canUseApi: true, askConfigured: true, askEnabled: true });
     expect(main.map((i) => i.path)).toEqual(MAIN);
+    expect(main).toHaveLength(7);
     expect(admin.map((i) => i.path)).toEqual(ADMIN);
   });
 

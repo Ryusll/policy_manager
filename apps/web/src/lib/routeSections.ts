@@ -55,6 +55,8 @@ export const ROUTE_SECTIONS: readonly RouteSection[] = [
   { segment: 'policies', labelKey: 'layout.nav.policies', hiddenBelow: true, nav: { id: 'nav-policies', group: 'main' } },
   { segment: 'laws', labelKey: 'layout.nav.laws', detail: 'law', nav: { id: 'nav-laws', group: 'main' } },
   { segment: 'amendments', labelKey: 'layout.nav.amendments', detail: 'amendment', nav: { id: 'nav-amendments', group: 'main' } },
+  // 입법 동향(T-243, SRS LAW-34) — 관리자·편집자의 업무 메뉴. 열람자는 허용 목록(lib/viewerAccess)에 없어 메뉴에도 주소로도 열리지 않는다
+  { segment: 'trends', labelKey: 'layout.nav.trends', nav: { id: 'nav-trends', group: 'main' } },
   { segment: 'search', labelKey: 'layout.nav.search', nav: { id: 'nav-search', group: 'main' } },
   {
     segment: 'ask',

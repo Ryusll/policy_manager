@@ -57,6 +57,15 @@ describe('경로 표시 경로 표 (T-212)', () => {
     ]);
   });
 
+  it('입법 동향은 메뉴와 같은 이름으로 그리고, 화면 경로(App.tsx)에도 있다 (T-243)', () => {
+    expect(layoutChildPaths()).toContain('trends');
+    expect(breadcrumbFor('/trends')).toEqual([{ kind: 'section', labelKey: 'layout.nav.trends', to: '/trends' }]);
+    expect(messages.ko['layout.nav.trends']).toBe('입법 동향');
+    expect(messages.en['layout.nav.trends']).toBe('Legislation');
+    // 상세 화면이 없다 — 아래 마디는 경로 표시를 그리지 않는다
+    expect(breadcrumbFor('/trends/extra')).toBeNull();
+  });
+
   it('법령·개정 후보 상세는 id 원문 대신 상세 이름 자리로 그린다', () => {
     expect(breadcrumbFor('/laws/abc-123')).toEqual([
       { kind: 'section', labelKey: 'layout.nav.laws', to: '/laws' },
